@@ -1,5 +1,8 @@
 (lang dune 3.18)
 (name midipatch)
+(source (github argent-smith/midipatch))
+(authors "Pavel Argentov")
+(maintainers "Pavel Argentov <448040+argent-smith@users.noreply.github.com>")
 (generate_opam_files true)
 (package
  (name midipatch)

@@ -1,5 +1,8 @@
 # Правила midipatch
 
+Используй локальный switch `_opam` в корне midipatch. Для запуска из fish
+выполни `eval (opam env --switch=. --set-switch --shell=fish)`.
+
 - Весь код проекта пиши на OCaml. Для CoreMIDI используй ctypes и Foreign
   без собственных C-стабов. Системные привязки держи в `core_midi/`.
   В `domain/` не добавляй ввод-вывод, Lwt или зависимости CoreMIDI.

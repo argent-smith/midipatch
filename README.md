@@ -5,10 +5,12 @@
 
 ## Запуск
 
-В каталоге проекта с активным switch OCaml 5.3 выполни в fish следующие
-команды. Первую можно пропустить, если зависимости уже установлены.
+Выполни команды из корня проекта в fish. Первую команду пропусти, если
+локальный switch `_opam` уже создан.
 
 ```fish
+opam switch create . ocaml-base-compiler.5.3.0 --no-install --no-switch
+eval (opam env --switch=. --set-switch --shell=fish)
 opam install . --deps-only --with-test
 dune build
 dune runtest
