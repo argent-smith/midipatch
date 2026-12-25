@@ -230,6 +230,88 @@ let () =
               (false, [ 2; 3; -2; -3; -2 ], 1)
               (execute ~initial:(plan [ "A", "B"; "A", "C" ]) ~fail_close:2 []))
         ] )
+    ; ( "stress"
+      , [ test "packed MIDI and interleaved clock" (fun () ->
+            let packets =
+              Stress.decode ~at:42. "\xBFw\xF8\x00w\x01\xCF\x10\xC7\x00\xF8"
+            in
+            Alcotest.(check int) "clocks" 2 (List.length (Stress.clocks packets));
+            Alcotest.(check int)
+              "scene"
+              1
+              (List.length (Stress.programs ~channel:16 packets));
+            Alcotest.(check int)
+              "reply"
+              1
+              (List.length (Stress.programs ~channel:8 packets));
+            Stress.check_controls ~sent:2 packets |> Or_error.ok_exn)
+        ; test "CC wraps at 128" (fun () ->
+            Alcotest.(check string) "channel and number" "\xBFw\x7F" (Stress.message 127);
+            Alcotest.(check string) "wrap" "\xBFw\x00" (Stress.message 128);
+            let samples =
+              List.init 300 ~f:(fun i -> Stress.decode ~at:0. (Stress.message i))
+              |> List.concat
+            in
+            Stress.check_controls ~sent:300 samples |> Or_error.ok_exn;
+            Alcotest.(check bool)
+              "missing"
+              true
+              (Result.is_error (Stress.check_controls ~sent:301 samples));
+            Alcotest.(check bool)
+              "reordered"
+              true
+              (Result.is_error (Stress.check_controls ~sent:300 (List.rev samples))))
+        ; test "packet filters" (fun () ->
+            let samples = Stress.decode ~at:0. "\xB0w\x01\xBFv\x01\xBFw" in
+            Alcotest.(check bool) "ignored" true (List.is_empty samples))
+        ; test "paired latency and added jitter" (fun () ->
+            let r =
+              Stress.analyze
+                ~start:0.
+                ~stop:60.
+                [ -20.; 0.; 20.; 40.; 60. ]
+                [ -19.; 1.; 22.; 41.; 61. ]
+              |> Or_error.ok_exn
+            in
+            Alcotest.(check int) "window" 3 r.pulses;
+            Alcotest.(check (float 0.001)) "tempo" 125. r.bpm;
+            Alcotest.(check (float 0.001)) "latency" 2. r.latency.p99;
+            Alcotest.(check (float 0.001)) "jitter" 1. r.jitter.p95)
+        ; test "reject missing and ambiguous clocks" (fun () ->
+            List.iter
+              [ []; [ 1. ]; [ 1.; 1. ]; [ 1.; 21.; 22. ]; [ -1.; 21. ]; [ 1.; 31. ] ]
+              ~f:(fun output ->
+                Alcotest.(check bool)
+                  "reject"
+                  true
+                  (Result.is_error
+                     (Stress.analyze ~start:0. ~stop:40. [ 0.; 20. ] output))))
+        ; test "scene replies" (fun () ->
+            let r = Stress.responses [ 1.; 10. ] [ 2.; 12. ] |> Or_error.ok_exn in
+            Alcotest.(check (float 0.001)) "median" 1.5 r.p50;
+            List.iter
+              [ [ 0.; 12. ]; [ 2. ] ]
+              ~f:(fun replies ->
+                Alcotest.(check bool)
+                  "invalid PC"
+                  true
+                  (Result.is_error (Stress.responses [ 1.; 10. ] replies))))
+        ; test "route independent of file order" (fun () ->
+            let edge =
+              Stress.route (plan [ "Hub", "A"; "LP", "Hub"; "Hub", "B" ])
+              |> Or_error.ok_exn
+            in
+            Alcotest.(check string) "target" "Hub" edge.destination;
+            Alcotest.(check bool)
+              "ambiguous"
+              true
+              (Result.is_error (Stress.route (plan [ "A", "B"; "A", "C" ]))))
+        ; test "bounded parameters" (fun () ->
+            Stress.validate ~baseline:12 ~duration:60 ~rate:500 |> Or_error.ok_exn;
+            expect_errors
+              (Stress.validate ~baseline:0 ~duration:301 ~rate:1001)
+              [ "baseline"; "duration"; "rate" ])
+        ] )
     ; ( "diagnostics"
       , [ test "percentiles" stats
         ; test "unique probes" (fun () ->

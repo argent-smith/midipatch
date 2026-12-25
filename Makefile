@@ -1,10 +1,14 @@
 .DEFAULT_GOAL := targets
 
 CONFIG ?= config/routes.json
+BASELINE ?= 12
+DURATION ?= 60
+RATE ?= 500
+SEND ?= 0
 DUNE := opam exec --switch=. -- dune
 MIDIPATCH := $(DUNE) exec midipatch --
 
-.PHONY: build test clean watch devices check routes run start benchmark help targets
+.PHONY: build test clean watch devices check routes run start benchmark stress help targets
 
 build:
 	$(DUNE) build
@@ -24,6 +28,12 @@ devices benchmark:
 check routes start:
 	$(MIDIPATCH) $@ -c "$(CONFIG)"
 
+stress:
+	$(MIDIPATCH) stress -c "$(CONFIG)" --baseline "$(BASELINE)" \
+	  --duration "$(DURATION)" --rate "$(RATE)" \
+	  $(if $(filter 1,$(SEND)),--send) \
+	  $(if $(RESPONSE_CHANNEL),--response-channel "$(RESPONSE_CHANNEL)")
+
 run: start
 
 help:
@@ -42,4 +52,5 @@ targets:
 	  'make routes    Check port availability without connecting' \
 	  'make run       Start routing in the foreground (alias: start)' \
 	  'make benchmark Run the virtual MIDI benchmark' \
-	  'Override config/routes.json with CONFIG=path for check, routes and run.'
+	  'make stress    Measure Clock (SEND=1 sends CC 119 on channel 16)' \
+	  'Override config/routes.json with CONFIG=path for check, routes, run and stress.'

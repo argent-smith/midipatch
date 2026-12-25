@@ -1,0 +1,132 @@
+open Base
+
+type event =
+  | Clock
+  | Program of int
+  | Control of int
+
+type sample =
+  { at : float
+  ; event : event
+  }
+
+type report =
+  { pulses : int
+  ; bpm : float
+  ; latency : Statistics.t
+  ; jitter : Statistics.t
+  }
+
+let validate ~baseline ~duration ~rate =
+  let bound name n limit =
+    if n >= 1 && n <= limit then Ok () else Or_error.errorf "%s: 1–%d" name limit
+  in
+  Or_error.combine_errors_unit
+    [ bound "baseline" baseline 60
+    ; bound "duration" duration 300
+    ; bound "rate" rate 1000
+    ]
+
+let route plan =
+  let edges = Plan.edges plan in
+  let targets =
+    Set.of_list (module String) (List.map edges ~f:(fun e -> e.destination))
+  in
+  match List.filter edges ~f:(fun e -> not (Set.mem targets e.source)) with
+  | [ edge ] -> Ok edge
+  | _ -> Or_error.error_string "Для теста нужен один маршрут от контроллера к хабу"
+
+let message i = Printf.sprintf "\191\119%c" (Char.of_int_exn (i % 128))
+
+(* CoreMIDI packets can contain multiple messages with interleaved realtime bytes. *)
+let decode ~at data =
+  let push acc event = { at; event } :: acc in
+  let rec loop i status first acc =
+    if i = String.length data
+    then List.rev acc
+    else (
+      let byte = Char.to_int data.[i] in
+      let next = loop (i + 1) in
+      if byte >= 0xf8
+      then next status first (if byte = 0xf8 then push acc Clock else acc)
+      else if byte >= 0x80
+      then next byte None acc
+      else if status land 0xf0 = 0xc0
+      then next status None (push acc (Program (1 + (status land 15))))
+      else if status = 0xbf
+      then (
+        match first with
+        | None -> next status (Some byte) acc
+        | Some cc -> next status None (if cc = 119 then push acc (Control byte) else acc))
+      else next status None acc)
+  in
+  loop 0 0 None []
+
+let clocks samples =
+  List.filter_map samples ~f:(function
+    | { at; event = Clock } -> Some at
+    | _ -> None)
+
+let programs ~channel samples =
+  List.filter_map samples ~f:(function
+    | { at; event = Program ch } when ch = channel -> Some at
+    | _ -> None)
+
+let responses requests replies =
+  if List.length requests <> List.length replies
+  then
+    Or_error.errorf
+      "PC: запросов %d, ответов %d"
+      (List.length requests)
+      (List.length replies)
+  else (
+    let delays = List.map2_exn replies requests ~f:( -. ) in
+    if List.exists delays ~f:(fun d -> Float.(d < 0.))
+    then Or_error.error_string "Ответ PC до запроса"
+    else Statistics.summarize delays)
+
+let check_controls ~sent samples =
+  let values =
+    List.filter_map samples ~f:(function
+      | { event = Control v; _ } -> Some v
+      | _ -> None)
+  in
+  let received = List.length values in
+  if received <> sent
+  then Or_error.errorf "CC: отправлено %d, получено %d" sent received
+  else if List.existsi values ~f:(fun i v -> v <> i % 128)
+  then Or_error.error_string "Нарушена последовательность CC"
+  else Ok ()
+
+let analyze ~start ~stop input output =
+  let src = List.filter input ~f:(fun t -> Float.(t >= start && t < stop)) in
+  let pulses = List.length src in
+  if pulses < 2
+  then Or_error.error_string "Недостаточно импульсов Clock на входе"
+  else (
+    let first = List.hd_exn src
+    and last = List.last_exn src in
+    let period = (last -. first) /. Float.of_int (pulses - 1) in
+    let half = period /. 2. in
+    let dst =
+      List.filter output ~f:(fun t -> Float.(t >= first -. half && t < last +. half))
+    in
+    if pulses <> List.length dst
+    then Or_error.errorf "Clock: вход %d, возврат %d" pulses (List.length dst)
+    else (
+      let delays = List.map2_exn dst src ~f:( -. ) in
+      if
+        (not
+           (List.is_sorted_strictly src ~compare:Float.compare
+            && List.is_sorted_strictly dst ~compare:Float.compare))
+        || List.exists delays ~f:(fun d -> Float.(d < 0. || d >= half))
+      then Or_error.error_string "Неоднозначное соответствие импульсов Clock"
+      else (
+        let changes =
+          List.map2_exn (List.tl_exn delays) (List.drop_last_exn delays) ~f:(fun a b ->
+            Float.abs (a -. b))
+        in
+        Or_error.map2
+          (Statistics.summarize delays)
+          (Statistics.summarize changes)
+          ~f:(fun latency jitter -> { pulses; bpm = 2500. /. period; latency; jitter }))))

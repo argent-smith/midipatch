@@ -112,6 +112,15 @@ Latency runs from the call to `MIDIReceived` to entry into the receiver
 callback. Results in microseconds include OCaml reception overhead and
 exclude USB, audio and physical instruments. `start` always uses system Thru.
 
+## Live Clock stress test
+
+Run `make stress` alongside the existing router to compare controller and
+hub timestamps. The default is passive. `make stress SEND=1` sends real
+CC 119 on channel 16. Check the target and downstream MIDI settings first.
+
+See the [stress test guide and measured results](docs/stress.md) for the
+120 and 180 BPM runs, CLI options and timing definitions.
+
 ## Project layout
 
 - `domain/` contains `patch_domain`. It parses configuration, validates the

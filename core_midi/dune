@@ -4,3 +4,8 @@
  (libraries base patch_domain ctypes ctypes-foreign lwt.unix)
  (preprocess
   (pps ppx_jane)))
+
+(rule
+ (target architecture.ml)
+ (action
+  (write-file %{target} "let name = \"%{ocaml-config:architecture}\"")))

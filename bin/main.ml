@@ -19,7 +19,8 @@ let configured name doc f =
 
 let main =
   let commands =
-    [ command
+    [ Stress_test.command config
+    ; command
         "benchmark"
         "Compare Thru and OCaml callback latency on virtual ports."
         Term.(const Benchmark.run)
