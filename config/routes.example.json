@@ -1,0 +1,15 @@
+{
+  "devices": {
+    "controller": "Launchpad Pro MK3 LPProMK3 MIDI",
+    "hub": "Midihub A",
+    "freak": "Arturia MicroFreak",
+    "hydra": "HYDRASYNTH DR",
+    "tracker": "Tracker Mini",
+    "ampero": "Ampero II Stomp Audio",
+    "felucca": "Felucca"
+  },
+  "routes": [
+    {"from":"controller","to":["hub"]},
+    {"from":"hub","to":["freak","hydra","tracker","ampero","felucca"]}
+  ]
+}

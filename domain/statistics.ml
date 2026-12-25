@@ -1,0 +1,18 @@
+open Base
+
+type t =
+  { p50 : float
+  ; p95 : float
+  ; maximum : float
+  }
+[@@deriving sexp_of, equal]
+
+let summarize samples =
+  let values = List.sort samples ~compare:Float.compare |> List.to_array in
+  let n = Array.length values in
+  if n = 0
+  then Or_error.error_string "Пустая выборка"
+  else (
+    let p50 = (values.((n - 1) / 2) +. values.(n / 2)) /. 2. in
+    Ok { p50; p95 = values.(((95 * n) - 1) / 100); maximum = values.(n - 1) })
+;;

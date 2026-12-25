@@ -1,0 +1,29 @@
+open Base
+
+module type Id = sig
+  type t [@@deriving compare, equal, sexp_of]
+
+  val of_int : int -> t
+  val to_int : t -> int
+end
+
+module Id () : Id = struct
+  type t = int [@@deriving compare, equal, sexp_of]
+
+  let of_int = Fn.id
+  let to_int = Fn.id
+end
+
+module Source = Id ()
+module Destination = Id ()
+
+type 'a index = 'a list Map.M(String).t
+
+let index ports = Map.of_alist_multi (module String) ports
+
+let find index name =
+  match Map.find_multi index name with
+  | [] -> Ok None
+  | [ id ] -> Ok (Some id)
+  | _ -> Or_error.errorf "Неоднозначное имя порта %s" name
+;;
