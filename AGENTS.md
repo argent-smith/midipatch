@@ -10,7 +10,13 @@ Use the local `_opam` switch in the project root. Activate it in fish with
 - Use Cmdliner for the CLI, Lwt for asynchronous control flow, and Base or
   Core for data structures and errors. Use the standard library at system
   and third-party API boundaries.
-- Use infix monadic operators. Open Infix locally to avoid conflicts.
+- Prefer infix monadic operators for dependent steps and applicative
+  combinators for independent checks. Use pattern matching for domain
+  variants and cases that require distinct control flow.
+- Keep queries and commands separate. Read port state through `snapshot`,
+  compute the delta without side effects, then issue connection commands.
+  A failed query must leave active routes intact.
+- Open Infix locally to avoid conflicts.
   Use ppx_jane and ppx_yojson_conv for codecs, comparisons and conversions.
   Review public interfaces in `.mli` files.
 - Write tests with Alcotest. Separate pure planning and connection management

@@ -1,9 +1,8 @@
 open Base
 open Patch_domain
 
-type 'a backend =
-  { snapshot : Plan.t -> Plan.routes Or_error.t
-  ; connect : Route.t -> 'a Or_error.t
+type 'a commands =
+  { connect : Route.t -> 'a Or_error.t
   ; disconnect : 'a -> unit Or_error.t
   }
 
@@ -20,89 +19,79 @@ type 'a state =
   ; active : (Plan.edge * 'a) Reconcile.active
   }
 
-let attempt f = Or_error.try_with f >>= Fn.id
+let prepare ~snapshot state plan =
+  Or_error.try_with_join (fun () -> snapshot plan)
+  >>= fun routes ->
+  let live = Map.data state.active |> List.map ~f:fst in
+  Plan.acyclic (live @ Plan.edges plan)
+  >>| fun () -> routes, Reconcile.diff state.active routes
 
 (* Retain the handle if cleanup fails so we can retry. *)
-let release backend active keys =
-  List.fold keys ~init:(active, []) ~f:(fun (remaining, errors) key ->
-    match Map.find remaining key with
-    | None -> remaining, errors
-    | Some (_, handle) ->
-      (match attempt (fun () -> backend.disconnect handle) with
-       | Ok () -> Map.remove remaining key, errors
-       | Error e -> remaining, e :: errors))
-;;
+let release commands active keys =
+  List.fold keys ~init:(active, []) ~f:(fun ((remaining, errors) as acc) key ->
+    Option.value_map (Map.find remaining key) ~default:acc ~f:(fun (_, handle) ->
+      Or_error.try_with_join (fun () -> commands.disconnect handle)
+      |> Stdlib.Result.fold
+           ~ok:(fun () -> Map.remove remaining key, errors)
+           ~error:(fun e -> remaining, e :: errors)))
 
-let transition backend state plan =
-  let prepare =
-    attempt (fun () -> backend.snapshot plan)
-    >>= fun routes ->
-    let live = Map.data state.active |> List.map ~f:fst in
-    Plan.acyclic (live @ Plan.edges plan)
-    >>| fun () ->
-    let changes = Reconcile.diff state.active routes in
-    routes, changes
+let apply commands state plan (routes, { Reconcile.add; remove }) =
+  let acquire (active, added) (key, edge) =
+    Or_error.try_with_join (fun () -> commands.connect key)
+    |> Result.map_error ~f:(fun e -> active, added, e)
+    |> Result.map ~f:(fun handle ->
+      Map.set active ~key ~data:(edge, handle), key :: added)
   in
-  match prepare with
-  | Error e -> state, Error e
-  | Ok (routes, changes) ->
-    let rec acquire active added = function
-      | [] ->
-        let active, errors = release backend active changes.remove in
-        ( { active; routes; plan }
-        , (match errors with
-           | [] -> Ok ()
-           | _ -> Error (Error.of_list errors)) )
-      | (key, edge) :: rest ->
-        (match attempt (fun () -> backend.connect key) with
-         | Ok handle ->
-           acquire (Map.set active ~key ~data:(edge, handle)) (key :: added) rest
-         | Error e ->
-           let active, errors = release backend active added in
-           { state with active }, Error (Error.of_list (e :: errors)))
-    in
-    acquire state.active [] changes.add
-;;
+  List.fold_result add ~init:(state.active, []) ~f:acquire
+  |> Stdlib.Result.fold
+       ~ok:(fun (active, _) ->
+         let active, errors = release commands active remove in
+         ( { active; routes; plan }
+         , Or_error.combine_errors_unit (List.map errors ~f:Result.fail) ))
+       ~error:(fun (active, added, e) ->
+         let active, errors = release commands active added in
+         { state with active }, Error (Error.of_list (e :: errors)))
 
-let serve backend ~initial ~wait ~report ~warn =
+let serve ~snapshot ~commands ~initial ~wait ~report ~warn =
   (* Only the live resource log survives Lwt cancellation. *)
   let owned = ref Reconcile.empty in
   let cleanup () =
-    let active, errors = release backend !owned (Map.keys !owned) in
+    let active, errors = release commands !owned (Map.keys !owned) in
     owned := active;
     errors
   in
   let rec loop state plan first =
-    let next, result = transition backend state plan in
+    let next, result =
+      prepare ~snapshot state plan
+      |> Stdlib.Result.fold ~ok:(apply commands state plan) ~error:(fun e ->
+        state, Error e)
+    in
     owned := next.active;
-    match result with
-    | Error error when first -> Lwt.return (Error error)
-    | _ ->
-      Result.iter_error result ~f:warn;
+    let proceed () =
       if first || not (Plan.equal_routes state.routes next.routes) then report next.routes;
       let open Lwt.Infix in
       wait ()
-      >>= (function
-       | Stop -> Lwt_result.return ()
-       | Tick -> loop next next.plan false
-       | Reload (Error e) ->
-         warn e;
-         loop next next.plan false
-       | Reload (Ok candidate) -> loop next candidate false)
+      >>= function
+      | Stop -> Lwt_result.return ()
+      | Tick -> loop next next.plan false
+      | Reload candidate ->
+        Result.iter_error candidate ~f:warn;
+        loop next (Stdlib.Result.value candidate ~default:next.plan) false
+    in
+    Stdlib.Result.fold result ~ok:proceed ~error:(fun e ->
+      if first
+      then Lwt_result.fail e
+      else (
+        warn e;
+        proceed ()))
   in
   let start = { plan = initial; routes = []; active = Reconcile.empty } in
   Lwt.finalize
     (fun () ->
        Lwt.map
          (fun result ->
-            match cleanup () with
-            | [] -> result
-            | errors ->
-              Error
-                (Error.of_list
-                   (Result.error result |> Option.to_list |> fun es -> es @ errors)))
+            Or_error.combine_errors_unit (result :: List.map (cleanup ()) ~f:Result.fail))
          (loop start initial true))
     (fun () ->
        List.iter (cleanup ()) ~f:warn;
        Lwt.return_unit)
-;;

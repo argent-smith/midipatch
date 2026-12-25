@@ -15,4 +15,3 @@ let summarize samples =
   else (
     let p50 = (values.((n - 1) / 2) +. values.(n / 2)) /. 2. in
     Ok { p50; p95 = values.(((95 * n) - 1) / 100); maximum = values.(n - 1) })
-;;

@@ -7,4 +7,3 @@ let message index =
     '\xb0'
     (Char.of_int_exn (20 + (index / 128)))
     (Char.of_int_exn (index % 128))
-;;

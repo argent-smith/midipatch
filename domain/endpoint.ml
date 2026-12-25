@@ -26,4 +26,3 @@ let find index name =
   | [] -> Ok None
   | [ id ] -> Ok (Some id)
   | _ -> Or_error.errorf "Неоднозначное имя порта %s" name
-;;

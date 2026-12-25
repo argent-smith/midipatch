@@ -6,7 +6,6 @@ module Midi = Core_midi.Client
 let load file =
   let open Or_error.Monad_infix in
   Or_error.try_with (fun () -> Yojson.Safe.from_file file) >>= Config.parse
-;;
 
 let devices () =
   Midi.with_client (fun client ->
@@ -19,13 +18,11 @@ let devices () =
        in
        show "IN " ports.sources;
        show "OUT" ports.destinations))
-;;
 
 let snapshot client plan =
   let open Or_error.Monad_infix in
   Midi.ports client
   >>= fun { sources; destinations } -> Plan.resolve plan ~sources ~destinations
-;;
 
 let report routes =
   List.iter routes ~f:(fun ((e : Plan.edge), state) ->
@@ -37,21 +34,15 @@ let report routes =
       | Missing_both -> "нет обоих портов"
     in
     Stdio.printf "%s → %s [%s]\n%!" e.source e.destination label)
-;;
 
 let routes plan =
   Midi.with_client (fun client ->
     Lwt.return (Or_error.map (snapshot client plan) ~f:report))
-;;
 
 let start file initial =
   Midi.with_client (fun client ->
-    let backend =
-      Router.
-        { snapshot = snapshot client
-        ; connect = Midi.connect client
-        ; disconnect = Midi.disconnect client
-        }
+    let commands =
+      Router.{ connect = Midi.connect client; disconnect = Midi.disconnect client }
     in
     let stop, wake = Lwt.wait ()
     and reload = ref false in
@@ -76,8 +67,8 @@ let start file initial =
     in
     let warn e = Stdio.eprintf "Ошибка маршрутизации: %s\n%!" (Error.to_string_hum e) in
     Lwt.finalize
-      (fun () -> Router.serve backend ~initial ~wait ~report ~warn)
+      (fun () ->
+         Router.serve ~snapshot:(snapshot client) ~commands ~initial ~wait ~report ~warn)
       (fun () ->
          List.iter signals ~f:Lwt_unix.disable_signal_handler;
          Lwt.return_unit))
-;;

@@ -116,8 +116,10 @@ exclude USB, audio and physical instruments. `start` always uses system Thru.
 
 - `domain/` contains `patch_domain`. It parses configuration, validates the
   graph, resolves ports and compares plans without system bindings or Lwt.
-- `lib/router.ml` applies changes through injected operations and handles
-  rollback, retries and shutdown.
+- `lib/router.ml` reads port availability through a snapshot query.
+  It validates the transition and computes the changes before issuing
+  connect or disconnect commands. A failed query preserves active routes.
+  The command handler manages rollback, retries and shutdown.
 - `core_midi/` contains bindings, client lifetime management and virtual
   probes. Only MIDI commands load macOS frameworks.
 - `bin/` combines Cmdliner, process signals, I/O and measurements.

@@ -7,7 +7,6 @@ module Make () = struct
     Dl.dlopen
       ~filename:("/System/Library/Frameworks/" ^ name ^ ".framework/" ^ name)
       ~flags:[ Dl.RTLD_NOW ]
-  ;;
 
   let core = framework "CoreMIDI"
   let cf = framework "CoreFoundation"
@@ -20,20 +19,16 @@ module Make () = struct
 
   let create_string =
     foundation "CFStringCreateWithCString" (obj @-> string @-> int @-> returning obj)
-  ;;
 
   let get_string =
     foundation "CFStringGetCString" (obj @-> ptr char @-> long @-> int @-> returning bool)
-  ;;
 
   let with_cf v f =
     if is_null v then failwith "Пустой объект CoreFoundation";
     Exn.protect ~finally:(fun () -> release v) ~f:(fun () -> f v)
-  ;;
 
   let client_create =
     bind "MIDIClientCreate" (obj @-> obj @-> obj @-> ptr int @-> returning int)
-  ;;
 
   let client_dispose =
     Foreign.foreign
@@ -41,13 +36,11 @@ module Make () = struct
       ~release_runtime_lock:true
       "MIDIClientDispose"
       (int @-> returning int)
-  ;;
 
   let display = Foreign.foreign_value ~from:core "kMIDIPropertyDisplayName" obj
 
   let property =
     bind "MIDIObjectGetStringProperty" (int @-> obj @-> ptr obj @-> returning int)
-  ;;
 
   let name id =
     let value = allocate obj null in
@@ -57,7 +50,6 @@ module Make () = struct
       if not (get_string s buf (Signed.Long.of_int 4096) utf8)
       then failwith "Ошибка чтения имени";
       coerce (ptr char) string buf)
-  ;;
 
   let enumerate kind =
     let count = bind ("MIDIGetNumberOf" ^ kind ^ "s") (void @-> returning size_t) in
@@ -68,7 +60,6 @@ module Make () = struct
         ~f:(fun i ->
           let id = get (Unsigned.Size_t.of_int i) in
           name id, id)
-  ;;
 
   let sources = enumerate "Source"
   let destinations = enumerate "Destination"
@@ -106,7 +97,6 @@ module Make () = struct
       let conn = allocate int 0 in
       check "MIDIThruConnectionCreate" (create null d conn);
       !@conn)
-  ;;
 
   let disconnect id = check "MIDIThruConnectionDispose" (dispose id)
   let now = Foreign.foreign "clock_gettime_nsec_np" (int @-> returning uint64_t)
@@ -117,7 +107,6 @@ module Make () = struct
       ~runtime_lock:true
       ~thread_registration:true
       (obj @-> obj @-> obj @-> returning void)
-  ;;
 
   let make_src = bind "MIDISourceCreate" (int @-> obj @-> ptr int @-> returning int)
 
@@ -125,13 +114,11 @@ module Make () = struct
     bind
       "MIDIDestinationCreate"
       (int @-> obj @-> read_proc @-> obj @-> ptr int @-> returning int)
-  ;;
 
   let make_in =
     bind
       "MIDIInputPortCreate"
       (int @-> obj @-> read_proc @-> obj @-> ptr int @-> returning int)
-  ;;
 
   let make_out = bind "MIDIOutputPortCreate" (int @-> obj @-> ptr int @-> returning int)
   let attach = bind "MIDIPortConnectSource" (int @-> int @-> obj @-> returning int)
@@ -143,11 +130,9 @@ module Make () = struct
     bind
       "MIDIPacketListAdd"
       (obj @-> size_t @-> obj @-> uint64_t @-> size_t @-> string @-> returning obj)
-  ;;
 
   let endpoint client label create =
     let id = allocate int 0 in
     with_cf (create_string null label utf8) (fun n -> check label (create client n id));
     !@id
-  ;;
 end

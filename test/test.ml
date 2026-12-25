@@ -8,7 +8,6 @@ let parse s = Yojson.Safe.from_string s |> Config.parse
 let good =
   {|{"devices":{"lp":"LP","hub":"Hub","a":"A","b":"B"},
 "routes":[{"from":"lp","to":["hub"]},{"from":"hub","to":["a","b"]}]}|}
-;;
 
 let original = Or_error.ok_exn (parse good)
 let edges = Plan.edges original
@@ -18,13 +17,11 @@ let invalid routes =
     Printf.sprintf {|{"devices":{"a":"A","b":"B","c":"A"},"routes":%s}|} routes
   in
   Alcotest.(check bool) "отказ" true (Result.is_error (parse json))
-;;
 
 let plan pairs =
   List.map pairs ~f:(fun (source, destination) -> { Plan.source; destination })
   |> Plan.create
   |> Or_error.ok_exn
-;;
 
 let ab = plan [ "A", "B" ]
 let src = Source.of_int
@@ -35,7 +32,6 @@ let resolve p sources destinations =
     p
     ~sources:(List.map sources ~f:(fun (n, i) -> n, src i))
     ~destinations:(List.map destinations ~f:(fun (n, i) -> n, dst i))
-;;
 
 let ports () =
   let routes =
@@ -49,7 +45,6 @@ let ports () =
        Route.equal_availability
        (List.map routes ~f:snd)
        [ ready 1 3; Missing_destination; ready 2 4 ])
-;;
 
 let missing () =
   List.iter
@@ -63,14 +58,12 @@ let missing () =
         "причина"
         true
         (List.equal Route.equal_availability [ expected ] (List.map actual ~f:snd)))
-;;
 
 let snapshot plan =
   resolve
     plan
     [ "A", 1; "B", 2 ]
     [ "A", 1; "B", 2; "C", 3; "D", 4; "E", 5; "X", 6; "X", 7 ]
-;;
 
 let execute
       ?(initial = ab)
@@ -79,7 +72,7 @@ let execute
       ?(fail_close = 0)
       events
   =
-  let remaining = ref events
+  let remaining = Queue.of_list events
   and log = ref []
   and warnings = ref 0 in
   let record n = log := n :: !log in
@@ -93,27 +86,22 @@ let execute
     if n = fail_close then failwith "ошибка закрытия" else Ok ()
   in
   let wait () =
-    match !remaining with
-    | [] -> Lwt.return Router.Stop
-    | e :: tail ->
-      remaining := tail;
-      Lwt.return e
+    Lwt.return (Option.value (Queue.dequeue remaining) ~default:Router.Stop)
   in
   let result =
     Lwt_main.run
       (Router.serve
-         { snapshot = read; connect; disconnect }
+         ~snapshot:read
+         ~commands:{ connect; disconnect }
          ~initial
          ~wait
          ~report:ignore
          ~warn:(fun _ -> Int.incr warnings))
   in
   Result.is_ok result, List.rev !log, !warnings
-;;
 
 let expect expected actual =
   Alcotest.(check (triple bool (list int) int)) "состояние" expected actual
-;;
 
 let reload p = Router.Reload (Ok (plan p))
 
@@ -125,20 +113,17 @@ let lifecycle () =
     resolve p [ "A", 1 ] (Option.value_map head ~default:[] ~f:(fun i -> [ "B", i ]))
   in
   expect (true, [ 2; -2; 3; -3 ], 0) (execute ~read [ Tick; Tick; Tick ])
-;;
 
 let rollback () =
   expect
     (false, [ 2; 3; -2 ], 0)
     (execute ~initial:(plan [ "A", "B"; "A", "C" ]) ~fail_connect:3 [])
-;;
 
 let cancellation () =
   let closed = ref [] in
-  let backend =
+  let commands =
     Router.
-      { snapshot
-      ; connect = (fun _ -> Ok 2)
+      { connect = (fun _ -> Ok 2)
       ; disconnect =
           (fun id ->
             closed := id :: !closed;
@@ -147,7 +132,8 @@ let cancellation () =
   in
   let p =
     Router.serve
-      backend
+      ~snapshot
+      ~commands
       ~initial:ab
       ~wait:(fun () -> fst (Lwt.task ()))
       ~report:ignore
@@ -155,14 +141,21 @@ let cancellation () =
   in
   Lwt.cancel p;
   Alcotest.(check (list int)) "отмена" [ 2 ] !closed
-;;
 
 let stats () =
   let s = Statistics.summarize [ 4.; 1.; 3.; 2. ] |> Or_error.ok_exn in
   Alcotest.(check (float 0.001)) "p50" 2.5 s.p50;
   Alcotest.(check (float 0.001)) "p95" 4. s.p95;
   Alcotest.(check bool) "нет данных" true (Result.is_error (Statistics.summarize []))
-;;
+
+let expect_errors result fragments =
+  let error =
+    Result.error result
+    |> Option.value_or_thunk ~default:(fun () -> Alcotest.fail "Expected an error")
+  in
+  let message = Error.to_string_hum error in
+  List.iter fragments ~f:(fun substring ->
+    Alcotest.(check bool) message true (String.is_substring message ~substring))
 
 let () =
   let test name f = Alcotest.test_case name `Quick f in
@@ -172,15 +165,13 @@ let () =
     [ ( "plan"
       , [ test "fanout" ports
         ; test "required fields" (fun () ->
-            match parse "{}" with
-            | Ok _ -> Alcotest.fail "Пустая конфигурация принята"
-            | Error e ->
-              let message = Error.to_string_hum e in
-              List.iter [ "devices"; "routes" ] ~f:(fun substring ->
-                Alcotest.(check bool)
-                  message
-                  true
-                  (String.is_substring message ~substring)))
+            expect_errors (parse "{}") [ "devices"; "routes" ])
+        ; test "all unknown ports" (fun () ->
+            expect_errors
+              (parse {|{"devices":{},"routes":[{"from":"src","to":["dst1","dst2"]}]}|})
+              [ "src"; "dst1"; "dst2" ])
+        ; test "both ambiguous ports" (fun () ->
+            expect_errors (resolve ab [ "A", 1; "A", 2 ] [ "B", 3; "B", 4 ]) [ "A"; "B" ])
         ; test "duplicate device" (fun () ->
             Alcotest.(check bool)
               "Повтор ключа"
@@ -209,6 +200,15 @@ let () =
     ; ( "runtime"
       , [ test "hotplug" lifecycle
         ; test "cleanup" rollback
+        ; test "snapshot failure issues no commands" (fun () ->
+            expect (false, [], 0) (execute ~read:(fun _ -> failwith "snapshot") []))
+        ; test "snapshot failure keeps active routes" (fun () ->
+            let calls = ref 0 in
+            let read p =
+              Int.incr calls;
+              if !calls = 2 then Or_error.error_string "snapshot" else snapshot p
+            in
+            expect (true, [ 2; -2 ], 1) (execute ~read [ reload [ "A", "C" ]; Tick ]))
         ; test "missing sides" missing
         ; test "cancel" cancellation
         ; test "add before remove" (fun () ->
@@ -239,4 +239,3 @@ let () =
               (List.contains_dup ~compare:String.compare (List.init 501 ~f:Probe.message)))
         ] )
     ]
-;;

@@ -20,9 +20,9 @@ type availability =
 [@@deriving equal, sexp_of]
 
 let availability src dst =
-  match src, dst with
-  | Some source, Some destination -> Ready { source; destination }
-  | None, None -> Missing_both
-  | None, _ -> Missing_source
-  | _, None -> Missing_destination
-;;
+  Result.combine
+    (Result.of_option src ~error:Missing_source)
+    (Result.of_option dst ~error:Missing_destination)
+    ~ok:(fun source destination -> { source; destination })
+    ~err:(fun _ _ -> Missing_both)
+  |> Stdlib.Result.fold ~ok:(fun route -> Ready route) ~error:Fn.id

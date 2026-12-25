@@ -23,9 +23,7 @@ let measure backend =
     stats.p50
     stats.p95
     stats.maximum
-;;
 
 let run () =
   List.fold all_of_backend ~init:(Lwt_result.return ()) ~f:(fun acc backend ->
     acc >>= fun () -> measure backend)
-;;

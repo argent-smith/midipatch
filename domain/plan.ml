@@ -30,7 +30,6 @@ let acyclic edges =
   in
   let empty = Set.empty (module String) in
   List.fold_result (Map.keys graph) ~init:empty ~f:(visit empty) >>| fun _ -> ()
-;;
 
 let create edges =
   if List.is_empty edges
@@ -38,7 +37,6 @@ let create edges =
   else if List.contains_dup edges ~compare:compare_edge
   then Or_error.error_string "Повтор маршрута"
   else acyclic edges >>| fun () -> edges
-;;
 
 let edges = Fn.id
 
@@ -46,7 +44,8 @@ let resolve plan ~sources ~destinations =
   let src = Endpoint.index sources
   and dst = Endpoint.index destinations in
   List.map plan ~f:(fun e ->
-    Endpoint.find src e.source
-    >>= fun s -> Endpoint.find dst e.destination >>| fun d -> e, Route.availability s d)
+    Or_error.map2
+      (Endpoint.find src e.source)
+      (Endpoint.find dst e.destination)
+      ~f:(fun s d -> e, Route.availability s d))
   |> Or_error.combine_errors
-;;

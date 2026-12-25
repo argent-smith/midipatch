@@ -34,7 +34,6 @@ let decode_devices = function
      | `Ok devices -> Ok devices
      | `Duplicate_key key -> Or_error.errorf "Повтор устройства %s" key)
   | _ -> Or_error.error_string "devices должен быть объектом JSON"
-;;
 
 let decode json =
   try Ok (Raw.t_of_yojson json) with
@@ -45,7 +44,6 @@ let decode json =
       | exn -> Exn.to_string exn
     in
     Or_error.errorf "Ошибка схемы JSON. %s" detail
-;;
 
 let parse json =
   decode json
@@ -53,19 +51,17 @@ let parse json =
   decode_devices config.devices
   >>= fun devices ->
   let find key =
-    match Map.find devices key with
-    | Some name -> Ok name
-    | None -> Or_error.errorf "Неизвестный порт %s" key
+    Or_error.of_option
+      (Map.find devices key)
+      ~error:(Error.createf "Неизвестный порт %s" key)
   in
   List.map config.routes ~f:(fun (r : Raw.route) ->
-    if List.is_empty r.targets
-    then Or_error.errorf "Нет получателей для %s" r.from
-    else
-      find r.from
-      >>= fun source ->
-      List.map r.targets ~f:(fun target ->
-        find target >>| fun destination -> { Plan.source; destination })
-      |> Or_error.combine_errors)
+    let destinations =
+      if List.is_empty r.targets
+      then Or_error.errorf "Нет получателей для %s" r.from
+      else List.map r.targets ~f:find |> Or_error.combine_errors
+    in
+    Or_error.map2 (find r.from) destinations ~f:(fun source ->
+      List.map ~f:(fun destination -> { Plan.source; destination })))
   |> Or_error.combine_errors
   >>= fun groups -> Plan.create (List.concat groups)
-;;

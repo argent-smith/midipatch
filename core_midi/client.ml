@@ -19,7 +19,6 @@ let ports (t : t) =
     ; destinations =
         List.map (B.destinations ()) ~f:(fun (s, id) -> s, Endpoint.Destination.of_int id)
     })
-;;
 
 let connect (t : t) (r : Route.t) =
   let module B = (val t.api) in
@@ -28,9 +27,7 @@ let connect (t : t) (r : Route.t) =
       (B.connect
          (Endpoint.Source.to_int r.source)
          (Endpoint.Destination.to_int r.destination)))
-;;
 
 let disconnect (t : t) (Connection id) =
   let module B = (val t.api) in
   Or_error.try_with (fun () -> B.disconnect id)
-;;

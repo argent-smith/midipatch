@@ -2,27 +2,22 @@ open Base
 open Ctypes
 
 let scoped acquire f =
+  let open Lwt_result.Infix in
+  Lwt_result.lift (Or_error.try_with acquire)
+  >>= fun (resource, close) ->
   let open Lwt.Infix in
-  match Or_error.try_with acquire with
-  | Error e -> Lwt.return (Error e)
-  | Ok (resource, close) ->
-    let status = ref (Ok ()) in
-    Lwt.finalize
-      (fun () ->
-         Lwt.catch
-           (fun () -> f resource)
-           (function
-             | Lwt.Canceled -> Lwt.fail Lwt.Canceled
-             | exn -> Lwt.return (Or_error.of_exn exn)))
-      (fun () ->
-         status := Or_error.try_with close;
-         Lwt.return_unit)
-    >|= fun result ->
-    (match result, !status with
-     | Error a, Error b -> Error (Error.of_list [ a; b ])
-     | _, Error e -> Error e
-     | r, Ok () -> r)
-;;
+  let status = ref (Ok ()) in
+  Lwt.finalize
+    (fun () ->
+       Lwt.catch
+         (fun () -> f resource)
+         (function
+           | Lwt.Canceled -> Lwt.fail Lwt.Canceled
+           | exn -> Lwt.return (Or_error.of_exn exn)))
+    (fun () ->
+       status := Or_error.try_with close;
+       Lwt.return_unit)
+  >|= fun result -> Or_error.map2 result !status ~f:(fun value () -> value)
 
 module type Api = module type of Bindings.Make ()
 
@@ -50,6 +45,5 @@ let acquire () =
       let code = B.client_dispose client in
       ignore (Stdlib.Sys.opaque_identity !callbacks);
       B.check "MIDIClientDispose" code )
-;;
 
 let with_session f = scoped acquire f

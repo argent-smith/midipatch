@@ -66,19 +66,20 @@ let create ({ api = (module B); client; retain } : Session.t) backend =
       let before = timestamp () in
       check "MIDIReceived" (inject src packet);
       let rec wait remaining =
-        match Atomic.get received with
-        | Some at -> Lwt_result.return (Int64.to_float Int64.(at - before) /. 1000.)
-        | _ when not (Atomic.get send_status = 0) ->
-          Lwt.return (Or_error.errorf "MIDISend (%d)" (Atomic.get send_status))
-        | _ when remaining = 0 -> Lwt.return (Or_error.error_string "Нет ответа CoreMIDI")
-        | _ -> Lwt_unix.sleep 0.001 >>= fun () -> wait (remaining - 1)
+        Option.map (Atomic.get received) ~f:(fun at ->
+          Lwt_result.return (Int64.to_float Int64.(at - before) /. 1000.))
+        |> Option.value_or_thunk ~default:(fun () ->
+          let status = Atomic.get send_status in
+          if status <> 0
+          then Lwt_result.fail (Error.createf "MIDISend (%d)" status)
+          else if remaining = 0
+          then Lwt_result.fail (Error.of_string "Нет ответа CoreMIDI")
+          else Lwt_unix.sleep 0.001 >>= fun () -> wait (remaining - 1))
       in
       wait 500)
   in
   sample, stop
-;;
 
 let with_probe backend f =
   Session.with_session (fun session ->
     Session.scoped (fun () -> create session backend) f)
-;;

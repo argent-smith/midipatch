@@ -1,9 +1,8 @@
 open Base
 open Patch_domain
 
-type 'a backend =
-  { snapshot : Plan.t -> Plan.routes Or_error.t
-  ; connect : Route.t -> 'a Or_error.t
+type 'a commands =
+  { connect : Route.t -> 'a Or_error.t
   ; disconnect : 'a -> unit Or_error.t
   }
 
@@ -13,7 +12,8 @@ type event =
   | Stop
 
 val serve
-  :  'a backend
+  :  snapshot:(Plan.t -> Plan.routes Or_error.t)
+  -> commands:'a commands
   -> initial:Plan.t
   -> wait:(unit -> event Lwt.t)
   -> report:(Plan.routes -> unit)
