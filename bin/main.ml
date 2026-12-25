@@ -10,12 +10,14 @@ let config =
 
 let command name doc term = Cmd.v (Cmd.info name ~doc) term
 
-let configured name doc f =
-  let execute file () =
-    let open Lwt_result.Infix in
-    Lwt_result.lift (App.load file) >>= f file
-  in
-  command name doc Term.(const execute $ config)
+let plain =
+  Arg.(value & flag & info [ "plain" ] ~doc:"Disable the interactive MIDI monitor.")
+
+let execute f file () =
+  let open Lwt_result.Infix in
+  Lwt_result.lift (App.load file) >>= f file
+
+let configured name doc f = command name doc Term.(const (execute f) $ config)
 
 let main =
   let commands =
@@ -29,10 +31,10 @@ let main =
         Stdio.printf "Маршрутов: %d\n" (List.length (Plan.edges plan));
         Lwt_result.return ())
     ; configured "routes" "Check route availability." (fun _ -> App.routes)
-    ; configured
+    ; command
         "start"
         "Start routing. Send SIGHUP to reload or SIGINT or SIGTERM to stop."
-        App.start
+        Term.(const (fun plain -> execute (App.start ~plain)) $ plain $ config)
     ]
   in
   Cmd.group (Cmd.info "midipatch" ~doc:"CoreMIDI routing") commands

@@ -37,6 +37,18 @@ module Make () = struct
       "MIDIClientDispose"
       (int @-> returning int)
 
+  (* Deliver pending endpoint changes on the MIDI client's creation thread. *)
+  let poll_changes =
+    let mode = Foreign.foreign_value ~from:cf "kCFRunLoopDefaultMode" obj in
+    let run =
+      Foreign.foreign
+        ~from:cf
+        ~release_runtime_lock:true
+        "CFRunLoopRunInMode"
+        (obj @-> double @-> uint8_t @-> returning int)
+    in
+    fun () -> ignore (run !@mode 0. Unsigned.UInt8.zero)
+
   let display = Foreign.foreign_value ~from:core "kMIDIPropertyDisplayName" obj
 
   let property =
@@ -121,6 +133,14 @@ module Make () = struct
       (int @-> obj @-> read_proc @-> obj @-> ptr int @-> returning int)
 
   let make_out = bind "MIDIOutputPortCreate" (int @-> obj @-> ptr int @-> returning int)
+
+  let detach =
+    Foreign.foreign
+      ~from:core
+      ~release_runtime_lock:true
+      "MIDIPortDisconnectSource"
+      (int @-> int @-> returning int)
+
   let attach = bind "MIDIPortConnectSource" (int @-> int @-> obj @-> returning int)
   let send = bind "MIDISend" (int @-> int @-> obj @-> returning int)
   let inject = bind "MIDIReceived" (int @-> obj @-> returning int)

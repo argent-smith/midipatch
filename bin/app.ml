@@ -39,7 +39,7 @@ let routes plan =
   Midi.with_client (fun client ->
     Lwt.return (Or_error.map (snapshot client plan) ~f:report))
 
-let start file initial =
+let start ~plain file initial =
   Midi.with_client (fun client ->
     let commands =
       Router.{ connect = Midi.connect client; disconnect = Midi.disconnect client }
@@ -68,7 +68,17 @@ let start file initial =
     let warn e = Stdio.eprintf "Ошибка маршрутизации: %s\n%!" (Error.to_string_hum e) in
     Lwt.finalize
       (fun () ->
-         Router.serve ~snapshot:(snapshot client) ~commands ~initial ~wait ~report ~warn)
+         let run ~report ~warn =
+           Router.serve ~snapshot:(snapshot client) ~commands ~initial ~wait ~report ~warn
+         in
+         if plain || not (Dashboard.available ())
+         then run ~report ~warn
+         else
+           Dashboard.start
+             client
+             ~quit:(fun () -> quit 0)
+             ~reload:(fun () -> reload := true)
+             run)
       (fun () ->
          List.iter signals ~f:Lwt_unix.disable_signal_handler;
          Lwt.return_unit))

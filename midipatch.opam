@@ -12,6 +12,7 @@ depends: [
   "stdio"
   "cmdliner"
   "lwt"
+  "lambda-term"
   "ctypes"
   "ctypes-foreign"
   "yojson"

@@ -79,6 +79,29 @@ The router rejects changes that would create even a temporary feedback
 loop. To reverse a route in that situation, stop the router and restart it
 with the new configuration.
 
+## Live dashboard
+
+In an interactive terminal, `make run` opens a Lambda-Term dashboard.
+Use `make run PLAIN=1` or `midipatch start --plain` for text logs without
+MIDI monitoring. Redirecting stdin or stdout also selects plain mode.
+
+Each row represents one route. Green marks connected routes and amber
+identifies missing ports. A passive CoreMIDI input monitors each distinct
+source with a ready route. Rows sharing a source show the same activity.
+The meters show input traffic and cannot confirm delivery to a device.
+
+- `NT` shows Note On and Note Off, `CC` control changes, `PC` program changes,
+  `CK` MIDI Clock and `+` other messages.
+- The graph at 78 columns or wider covers ten 100 ms samples. It excludes
+  Clock so that a steady pulse leaves musical events visible.
+- The console shows route changes, errors, transport and raw program
+  numbers (0–127) with channels (1–16). Each sample retains the latest
+  16 program and transport events per source.
+
+Use Up and Down to scroll routes, `r` to reload, `c` to clear the console
+and `q` to stop. Type `:help` and press Enter to list console commands.
+Escape cancels input. The minimum dashboard size is 56 × 9.
+
 ## Routing
 
 In the [example configuration](config/routes.example.json), `devices` maps

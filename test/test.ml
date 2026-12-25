@@ -312,6 +312,55 @@ let () =
               (Stress.validate ~baseline:0 ~duration:301 ~rate:1001)
               [ "baseline"; "duration"; "rate" ])
         ] )
+    ; ( "activity"
+      , [ test "interleaved clock and running status" (fun () ->
+            let bytes =
+              List.map
+                [ 0x90
+                ; 60
+                ; 0xf8
+                ; 120
+                ; 61
+                ; 0
+                ; 0x80
+                ; 60
+                ; 0
+                ; 0xb3
+                ; 1
+                ; 2
+                ; 3
+                ; 4
+                ; 0xcf
+                ; 16
+                ; 0xfc
+                ]
+                ~f:Char.of_int_exn
+              |> String.of_char_list
+            in
+            let a = Activity.add Activity.empty bytes in
+            Alcotest.(check (list int))
+              "counts"
+              [ 3; 2; 1; 1 ]
+              [ a.notes; a.controls; a.programs; a.clocks ];
+            Alcotest.(check bool)
+              "newest first"
+              true
+              (match a.recent with
+               | [ Stop; Program (16, 16) ] -> true
+               | _ -> false))
+        ; test "bounded event log" (fun () ->
+            let a =
+              Activity.add Activity.empty (String.make 1000 (Char.of_int_exn 0xfa))
+            in
+            Alcotest.(check int) "limit" 16 (List.length a.recent))
+        ; test "ignore SysEx payload and incomplete note" (fun () ->
+            let data =
+              String.of_char_list
+                (List.map [ 0x90; 1; 0xf0; 2; 3; 0xf8; 0xf7 ] ~f:Char.of_int_exn)
+            in
+            let a = Activity.add Activity.empty data in
+            Alcotest.(check (pair int int)) "counts" (0, 1) (a.notes, a.clocks))
+        ] )
     ; ( "diagnostics"
       , [ test "percentiles" stats
         ; test "unique probes" (fun () ->

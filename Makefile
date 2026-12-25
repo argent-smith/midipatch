@@ -6,7 +6,7 @@ DURATION ?= 60
 RATE ?= 500
 SEND ?= 0
 DUNE := opam exec --switch=. -- dune
-MIDIPATCH := $(DUNE) exec midipatch --
+MIDIPATCH := $(DUNE) exec --display=quiet midipatch --
 
 .PHONY: build test clean watch devices check routes run start benchmark stress help targets
 
@@ -23,13 +23,16 @@ watch:
 	$(DUNE) build --watch
 
 devices benchmark:
-	$(MIDIPATCH) $@
+	@$(MIDIPATCH) $@
 
-check routes start:
-	$(MIDIPATCH) $@ -c "$(CONFIG)"
+start:
+	@$(MIDIPATCH) start -c "$(CONFIG)" $(if $(filter 1,$(PLAIN)),--plain)
+
+check routes:
+	@$(MIDIPATCH) $@ -c "$(CONFIG)"
 
 stress:
-	$(MIDIPATCH) stress -c "$(CONFIG)" --baseline "$(BASELINE)" \
+	@$(MIDIPATCH) stress -c "$(CONFIG)" --baseline "$(BASELINE)" \
 	  --duration "$(DURATION)" --rate "$(RATE)" \
 	  $(if $(filter 1,$(SEND)),--send) \
 	  $(if $(RESPONSE_CHANNEL),--response-channel "$(RESPONSE_CHANNEL)")
@@ -50,7 +53,7 @@ targets:
 	  'make devices   List CoreMIDI ports' \
 	  'make check     Validate the configuration offline' \
 	  'make routes    Check port availability without connecting' \
-	  'make run       Start routing in the foreground (alias: start)' \
+	  'make run       Start routing with dashboard (PLAIN=1 for logs)' \
 	  'make benchmark Run the virtual MIDI benchmark' \
 	  'make stress    Measure Clock (SEND=1 sends CC 119 on channel 16)' \
 	  'Override config/routes.json with CONFIG=path for check, routes, run and stress.'

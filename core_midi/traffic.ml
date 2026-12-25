@@ -32,32 +32,15 @@ let timebase () =
 (* MIDIPacketList is packed. Copy the header before reading unaligned timestamps. *)
 let receive ms samples failure packets _ _ =
   try
-    let bytes = from_voidp char packets in
-    let count = Int32.to_int_exn !@(from_voidp int32_t packets) in
-    let rec loop p n =
-      if n > 0
+    Packet.iter packets ~f:(fun ticks payload ->
+      let events = Stress.decode ~at:(ms ticks) payload in
+      if not (List.is_empty events)
       then (
-        let header = string_from_ptr p ~length:10 in
-        let ticks = Stdlib.String.get_int64_ne header 0 in
-        let length = Stdlib.String.get_uint16_ne header 8 in
-        let payload = string_from_ptr (p +@ 10) ~length in
-        let events = Stress.decode ~at:(ms ticks) payload in
-        if not (List.is_empty events)
-        then (
-          if Int64.equal ticks 0L then failwith "CoreMIDI: отсутствует метка времени";
-          let size, rev = Atomic.get samples in
-          let size = size + List.length events in
-          if size > 500000 then failwith "Переполнение буфера MIDI";
-          Atomic.set samples (size, List.rev_append events rev));
-        let stride = 10 + length in
-        let stride =
-          if String.equal Architecture.name "arm64"
-          then (stride + 3) land lnot 3
-          else stride
-        in
-        loop (p +@ stride) (n - 1))
-    in
-    loop (bytes +@ 4) count
+        if Int64.equal ticks 0L then failwith "CoreMIDI: отсутствует метка времени";
+        let size, rev = Atomic.get samples in
+        let size = size + List.length events in
+        if size > 500000 then failwith "Переполнение буфера MIDI";
+        Atomic.set samples (size, List.rev_append events rev)))
   with
   | exn -> Atomic.set failure (Some (Error.of_exn exn))
 

@@ -6,6 +6,7 @@
   stdio
   cmdliner
   lwt.unix
+  lambda-term
   midipatch
   patch_domain
   core_midi

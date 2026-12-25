@@ -16,6 +16,10 @@ Use the local `_opam` switch in the project root. Activate it in fish with
 - Keep queries and commands separate. Read port state through `snapshot`,
   compute the delta without side effects, then issue connection commands.
   A failed query must leave active routes intact.
+- Review new code before delivery. Check responsibilities, nesting,
+  error paths and resource cleanup. Prefer short functions with names
+  that explain intent. Keep related steps together when extraction
+  would add indirection. Use combinators when they clarify data flow.
 - Open Infix locally to avoid conflicts.
   Use ppx_jane and ppx_yojson_conv for codecs, comparisons and conversions.
   Review public interfaces in `.mli` files.
