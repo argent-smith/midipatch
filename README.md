@@ -1,94 +1,124 @@
 # midipatch
 
-Маршрутизатор CoreMIDI для macOS. OCaml создаёт временные соединения,
-а macOS передаёт по ним MIDI. В проекте нет собственных C-стабов.
+A CoreMIDI router for macOS. OCaml creates temporary Thru connections and
+macOS forwards the MIDI messages. The project uses no custom C stubs.
 
-## Запуск
+## Build and test
 
-Выполни команды из корня проекта в fish. Первую команду пропусти, если
-локальный switch `_opam` уже создан.
+Run these commands in fish from the project root. Skip the first command
+if the local `_opam` switch already exists.
 
 ```fish
-opam switch create . ocaml-base-compiler.5.3.0 --no-install --no-switch
+opam switch create . ocaml-base-compiler.5.5.2 --no-install --no-switch
 eval (opam env --switch=. --set-switch --shell=fish)
 opam install . --deps-only --with-test
-dune build
-dune runtest
-dune exec midipatch -- devices
+make build
+make test
+```
+
+Run `make` to list targets and `make help` for the midipatch CLI manual.
+Use `make build` to compile the project. Make uses the local switch even in
+a fresh shell. Run `make clean` to remove build artifacts while keeping the
+switch and your configuration.
+
+## Develop in VS Code
+
+Install the [OCaml Platform extension](https://ocaml.org/docs/set-up-editor)
+and open the `midipatch` directory as your workspace. With opam 2.2 or
+later, install the editor tools in the local switch.
+
+```fish
+opam install . --switch=. --deps-only --with-test --with-dev-setup
+make watch
+```
+
+If prompted to choose a sandbox, select this project's local opam switch.
+OCaml LSP provides diagnostics and navigation. OCamlFormat uses the version
+and style in `.ocamlformat`. Keep the watch build running while editing.
+
+## Configure and run
+
+```fish
+make devices
 test -e config/routes.json; or cp config/routes.example.json config/routes.json
-dune exec midipatch -- check
-dune exec midipatch -- routes
 ```
 
-Замени в локальном `config/routes.json` имена из примера на точные имена
-портов из вывода `devices`. Git игнорирует этот файл.
-
-Команда `devices` выводит имена источников IN и получателей OUT с точки
-зрения приложения. Команда `check` проверяет файл без подключения к MIDI.
-Команда `routes` показывает доступность портов, не создавая соединений.
-
-Перед запуском убери дублирующие связи в MIDI Rooms и DAW. Запускай
-только один экземпляр с данной схемой.
+Edit the ignored file `config/routes.json` to match the exact port names
+reported by `devices`. IN and OUT refer to the application's perspective.
+An IN port supplies messages and an OUT port receives them.
 
 ```fish
-dune exec midipatch -- start -c config/routes.json
+make check
+make routes
 ```
 
-Процесс работает на переднем плане. Ctrl+C или SIGTERM закрывают связи.
-SIGHUP перечитывает конфигурацию. Ошибка разбора оставляет прежний план.
-Список портов проверяется раз в секунду. При отсутствии порта зависимые
-маршруты ждут его появления. При первой ошибке запуска процесс закрывает
-созданные соединения. Во время работы неверный файл или неоднозначный
-порт оставляют в силе прежний план.
-
-При SIGHUP новые доступные связи создаются перед удалением старых.
-Если подключение прервётся, приложение попытается закрыть только новые
-связи. Ошибка отключения одной связи не блокирует остальные. Приложение
-повторит попытку при следующей сверке или завершении. Изменение, которое
-временно замкнуло бы петлю, отклоняется. Для разворота маршрута через
-такую петлю останови процесс и запусти с новым файлом.
-
-## Коммутация
-
-В [конфигурации](config/routes.example.json) раздел `devices` задаёт соответствие
-псевдонимов точным именам CoreMIDI. В `routes` поле `from` задаёт один
-источник, а `to` содержит список получателей. Флаг `-c` принимает другой
-путь. По умолчанию используется `config/routes.json` от текущего каталога.
-
-Launchpad Pro MK3 MIDI передаёт поток в Midihub A. Возврат Midihub A
-рассылается в MicroFreak, Hydrasynth, Tracker Mini, Ampero и Felucca.
-Каждое направление использует свой порт. Выбор сцен и каналов остаётся
-в Midihub. Подключать Microcosm напрямую через USB эта схема не пытается.
-
-Неоднозначные имена, повторные связи и циклы по именам отклоняются.
-Проверка графа не видит обратных маршрутов вне приложения, физические
-кабели или связи внутри устройств. При смене устройства проверь имена.
-
-## Сравнение механизмов
+`check` validates the file offline. `routes` checks port availability
+without creating connections. Disable duplicate routes in MIDI Rooms and
+your DAW before starting. Run only one instance for a given routing plan.
 
 ```fish
-dune exec midipatch -- benchmark
+make run
 ```
 
-Тест создаёт временные виртуальные порты и по очереди передаёт через них
-по 500 сообщений CC 20–23 на канале 1 после прогрева. У каждого сообщения
-своя пара номера контроллера и значения. Учитывается первый совпавший ответ.
-Измеряется время от вызова MIDIReceived до входа в обработчик получателя.
-Числа в микросекундах включают задержку получения в OCaml. В тесте
-сравниваются системный Thru и пересылка через обработчик OCaml.
-Это измерение не охватывает USB, аудиотракт и физические инструменты.
-Перед тестом отключи в DAW автоматическую пересылку со всех источников.
+To use another file, pass `CONFIG` to `make check`, `make routes` or
+`make run`. For example, `make check CONFIG=config/routes.example.json`
+validates the example without touching your local configuration.
 
-Рабочая команда `start` использует только системный Thru.
+The router runs in the foreground. Ctrl+C or SIGTERM closes connections.
+The router checks ports every second. Routes with missing ports wait until
+those ports appear. If startup fails, the router closes connections it has
+already created.
 
-## Устройство проекта
+Send SIGHUP to reload the file. Invalid configuration or ambiguous ports
+leave the previous plan in effect. The router opens new connections before
+removing obsolete ones. If setup fails, it attempts to roll back only the
+new connections. If a disconnect fails, cleanup continues and the router
+retries that connection on the next pass or at shutdown.
 
-- `domain/` содержит библиотеку `patch_domain`. Она разбирает конфигурацию,
-  проверяет граф, сопоставляет порты и вычисляет разницу между планами.
-  Ей не нужны системные привязки и Lwt.
-- `lib/router.ml` применяет изменения через переданные операции и отвечает
-  за откат, повторные попытки и завершение.
-- `core_midi/` содержит привязки, область жизни клиента и виртуальные пробы.
-  Только команды работы с MIDI загружают фреймворки macOS.
-- `bin/` объединяет Cmdliner, сигналы процесса, ввод-вывод и измерения.
-- `test/` запускает Alcotest с подменой операций подключения.
+The router rejects changes that would create even a temporary feedback
+loop. To reverse a route in that situation, stop the router and restart it
+with the new configuration.
+
+## Routing
+
+In the [example configuration](config/routes.example.json), `devices` maps
+aliases to exact CoreMIDI names. Each entry in `routes` has one source
+(`from`) and a list of destinations (`to`). Use `-c` to override the default
+path, `config/routes.json`, relative to the working directory.
+
+Launchpad Pro MK3 MIDI feeds Midihub A. The return from Midihub A fans out
+to MicroFreak, Hydrasynth, Tracker Mini, Ampero and Felucca. Each direction
+uses a separate port. Midihub handles scene and channel selection.
+This example has no direct USB route to Microcosm.
+
+The router rejects ambiguous names, duplicate connections and cycles in
+the named routes. It cannot detect feedback through other applications,
+physical cables or internal device routing. Check names after swapping gear.
+
+## Benchmark
+
+Disable automatic forwarding from all sources in your DAW before running.
+
+```fish
+make benchmark
+```
+
+The benchmark compares system Thru with forwarding through an OCaml
+callback on temporary virtual ports. After warm-up, each run sends 500
+messages on channel 1 using CC 20–23. Each controller and value pair is
+unique. Only the first matching response counts.
+
+Latency runs from the call to `MIDIReceived` to entry into the receiver
+callback. Results in microseconds include OCaml reception overhead and
+exclude USB, audio and physical instruments. `start` always uses system Thru.
+
+## Project layout
+
+- `domain/` contains `patch_domain`. It parses configuration, validates the
+  graph, resolves ports and compares plans without system bindings or Lwt.
+- `lib/router.ml` applies changes through injected operations and handles
+  rollback, retries and shutdown.
+- `core_midi/` contains bindings, client lifetime management and virtual
+  probes. Only MIDI commands load macOS frameworks.
+- `bin/` combines Cmdliner, process signals, I/O and measurements.
+- `test/` runs Alcotest with simulated connection operations.

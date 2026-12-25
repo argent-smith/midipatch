@@ -1,3 +1,14 @@
-(executable (name main) (public_name midipatch)
- (libraries base stdio cmdliner lwt.unix midipatch patch_domain core_midi yojson)
- (preprocess (pps ppx_jane)))
+(executable
+ (name main)
+ (public_name midipatch)
+ (libraries
+  base
+  stdio
+  cmdliner
+  lwt.unix
+  midipatch
+  patch_domain
+  core_midi
+  yojson)
+ (preprocess
+  (pps ppx_jane)))

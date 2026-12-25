@@ -1,26 +1,24 @@
-# Правила midipatch
+# midipatch contributor guidelines
 
-Используй локальный switch `_opam` в корне midipatch. Для запуска из fish
-выполни `eval (opam env --switch=. --set-switch --shell=fish)`.
+Use the local `_opam` switch in the project root. Activate it in fish with
+`eval (opam env --switch=. --set-switch --shell=fish)`.
 
-- Весь код проекта пиши на OCaml. Для CoreMIDI используй ctypes и Foreign
-  без собственных C-стабов. Системные привязки держи в `core_midi/`.
-  В `domain/` не добавляй ввод-вывод, Lwt или зависимости CoreMIDI.
-  Запускай Lwt_main.run только на границе CLI. Для обычных отказов
-  используй Or_error и Lwt_result.
-- Для CLI используй Cmdliner, для асинхронного управления Lwt, для структур
-  данных и ошибок Base или Core. Стандартную библиотеку используй на границе
-  с системой и сторонними API.
-- Пиши монадные цепочки инфиксно, открывай Infix локально при конфликте.
-  Используй ppx_jane и ppx_yojson_conv для кодеков, сравнений и типовых
-  преобразований. Проверяй публичные интерфейсы через файлы .mli.
-- Все тесты пиши на Alcotest. Отделяй чистый план и управление соединениями
-  от оборудования. В обычных тестах подменяй системные операции.
-- Сохранение маршрутов в системе не предусмотрено. Проверяй освобождение
-  временных соединений при остановке и исключении.
-- Работай из fish. Запускай `dune build`, `dune runtest` и markdownlint.
-  Документацию и сообщения для пользователя пиши по-русски.
-- При изменении зависимостей сверяй API по Context7, DeepWiki и установленным
-  интерфейсам. Для системных привязок сверяй типы с заголовками SDK macOS.
-- Тесты с реальными MIDI-выходами отделяй от виртуальных измерений. Сверяй
-  активные маршруты других приложений, чтобы избежать дублей и обратной связи.
+- Write project code in OCaml. Use ctypes and Foreign for CoreMIDI without
+  custom C stubs. Keep system bindings in `core_midi/` and keep `domain/`
+  free of I/O, Lwt and CoreMIDI dependencies. Call `Lwt_main.run` only at
+  the CLI boundary. Use `Or_error` and `Lwt_result` for expected failures.
+- Use Cmdliner for the CLI, Lwt for asynchronous control flow, and Base or
+  Core for data structures and errors. Use the standard library at system
+  and third-party API boundaries.
+- Use infix monadic operators. Open Infix locally to avoid conflicts.
+  Use ppx_jane and ppx_yojson_conv for codecs, comparisons and conversions.
+  Review public interfaces in `.mli` files.
+- Write tests with Alcotest. Separate pure planning and connection management
+  from hardware. Substitute system operations in regular tests.
+- Keep routes temporary. Verify cleanup on shutdown and exceptions.
+- Work in fish. Run `dune build`, `dune runtest` and markdownlint.
+  Write documentation in English. Keep runtime messages in Russian.
+- When changing dependencies, check APIs against Context7, DeepWiki and
+  installed interfaces. Verify system types against the macOS SDK headers.
+- Keep hardware output tests separate from virtual measurements. Check
+  active routes in other applications to prevent duplicates and feedback.

@@ -1,2 +1,6 @@
-(library (name core_midi) (private_modules bindings session)
- (libraries base patch_domain ctypes ctypes-foreign lwt.unix) (preprocess (pps ppx_jane)))
+(library
+ (name core_midi)
+ (private_modules bindings session)
+ (libraries base patch_domain ctypes ctypes-foreign lwt.unix)
+ (preprocess
+  (pps ppx_jane)))

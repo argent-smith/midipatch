@@ -1,6 +1,6 @@
 open Base
 
-(* 501 различных пакетов, только CC 20–23. *)
+(* 501 distinct packets using only CC 20–23. *)
 let message index =
   Printf.sprintf
     "%c%c%c"

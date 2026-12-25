@@ -6,7 +6,7 @@ let config =
   Arg.(
     value
     & opt string "config/routes.json"
-    & info [ "c"; "config" ] ~docv:"FILE" ~doc:"Путь к конфигурации JSON.")
+    & info [ "c"; "config" ] ~docv:"FILE" ~doc:"Path to the JSON configuration file.")
 ;;
 
 let command name doc term = Cmd.v (Cmd.info name ~doc) term
@@ -23,21 +23,20 @@ let main =
   let commands =
     [ command
         "benchmark"
-        "Сравнить задержку Thru и обработчика OCaml на временных портах."
+        "Compare Thru and OCaml callback latency on virtual ports."
         Term.(const Benchmark.run)
-    ; command "devices" "Показать порты CoreMIDI." Term.(const App.devices)
-    ; configured "check" "Проверить конфигурацию без подключения." (fun _ plan ->
+    ; command "devices" "List CoreMIDI ports." Term.(const App.devices)
+    ; configured "check" "Validate the configuration offline." (fun _ plan ->
         Stdio.printf "Маршрутов: %d\n" (List.length (Plan.edges plan));
         Lwt_result.return ())
-    ; configured "routes" "Проверить доступность маршрутов." (fun _ -> App.routes)
+    ; configured "routes" "Check route availability." (fun _ -> App.routes)
     ; configured
         "start"
-        "Запустить маршрутизацию. SIGHUP перечитывает файл, SIGINT и SIGTERM завершают \
-         процесс."
+        "Start routing. Send SIGHUP to reload or SIGINT or SIGTERM to stop."
         App.start
     ]
   in
-  Cmd.group (Cmd.info "midipatch" ~doc:"Маршрутизация CoreMIDI") commands
+  Cmd.group (Cmd.info "midipatch" ~doc:"CoreMIDI routing") commands
 ;;
 
 let () =

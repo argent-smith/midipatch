@@ -22,7 +22,7 @@ type 'a state =
 
 let attempt f = Or_error.try_with f >>= Fn.id
 
-(* При отказе освобождения сохраняем дескриптор для повторной попытки. *)
+(* Retain the handle if cleanup fails so we can retry. *)
 let release backend active keys =
   List.fold keys ~init:(active, []) ~f:(fun (remaining, errors) key ->
     match Map.find remaining key with
@@ -65,7 +65,7 @@ let transition backend state plan =
 ;;
 
 let serve backend ~initial ~wait ~report ~warn =
-  (* Только журнал живых ресурсов переживает отмену Lwt. *)
+  (* Only the live resource log survives Lwt cancellation. *)
   let owned = ref Reconcile.empty in
   let cleanup () =
     let active, errors = release backend !owned (Map.keys !owned) in

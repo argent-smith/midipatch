@@ -1,3 +1,5 @@
-(library (name patch_domain)
+(library
+ (name patch_domain)
  (libraries base yojson ppx_yojson_conv_lib)
- (preprocess (pps ppx_jane ppx_yojson_conv)))
+ (preprocess
+  (pps ppx_jane ppx_yojson_conv)))

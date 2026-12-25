@@ -14,7 +14,7 @@ let create ({ api = (module B); client; retain } : Session.t) backend =
   and expected = Atomic.make "" in
   let receive packets _ _ =
     let at = timestamp () in
-    (* MIDIPacketList с выравниванием 4: счётчик, время, длина, данные. *)
+    (* MIDIPacketList uses 4-byte alignment: count, timestamp, length, data. *)
     let bytes = from_voidp char packets in
     if
       Int32.equal !@(from_voidp int32_t packets) 1l

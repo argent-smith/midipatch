@@ -1,7 +1,7 @@
 open Base
 open Ctypes
 
-(* Создаём привязки только для команд, которым нужен CoreMIDI. *)
+(* Load bindings only for commands that use CoreMIDI. *)
 module Make () = struct
   let framework name =
     Dl.dlopen
@@ -73,8 +73,8 @@ module Make () = struct
   let sources = enumerate "Source"
   let destinations = enumerate "Destination"
 
-  (* MIDIThruConnectionParams из SDK macOS. Восемь пар endpointRef/uniqueID
-   на направление, за которыми идут карта каналов, преобразования и фильтры. *)
+  (* The macOS SDK MIDIThruConnectionParams layout has eight endpointRef/uniqueID
+     pairs per direction, followed by the channel map, transforms and filters. *)
   type params
 
   let params : params structure typ = structure "MIDIThruConnectionParams"

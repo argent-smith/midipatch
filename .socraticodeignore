@@ -1,0 +1,9 @@
+_opam/
+_build/
+.codex/
+config/routes.json
+*.install
+.env
+.env.*
+*.pem
+*.key

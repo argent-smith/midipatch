@@ -39,7 +39,7 @@ let acquire () =
   let client =
     B.endpoint () "midipatch" (fun () name -> B.client_create name null null)
   in
-  (* Замыкания Ctypes должны жить до отключения клиента, включая отказы запуска. *)
+  (* Keep Ctypes closures alive until client disposal, even if startup fails. *)
   let callbacks = ref [] in
   let retain fn =
     callbacks := fn :: !callbacks;
