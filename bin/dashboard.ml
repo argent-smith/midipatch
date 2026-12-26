@@ -8,9 +8,13 @@ let available () =
   && Option.value_map (Stdlib.Sys.getenv_opt "TERM") ~default:false ~f:(fun s ->
     not (String.is_empty s || String.equal s "dumb"))
 
+module Term = Notty_unix.Term
+
+let draw t ui = Term.image ui (Dashboard_view.draw t (Term.size ui))
+
 let report t ui routes =
   update_routes t routes;
-  LTerm_ui.draw ui
+  draw t ui
 
 let execute t ~quit ~reload = function
   | "q" | "quit" -> quit ()
@@ -34,16 +38,15 @@ let character mode s =
   | None -> Execute s
   | Some input -> Edit (Some (String.prefix (input ^ s) 40))
 
-let decode command (k : LTerm_key.t) =
-  match k.code, command with
-  | Char ch, _ when k.control && Stdlib.Uchar.to_int ch = 99 -> Execute "quit"
-  | Escape, _ -> Edit None
-  | Enter, Some s -> Execute (String.strip s)
-  | Backspace, Some s -> Edit (Some (String.drop_suffix s 1))
-  | Up, None -> Scroll (-1)
-  | Down, None -> Scroll 1
-  | Char ch, mode when Stdlib.Uchar.to_int ch >= 32 && Stdlib.Uchar.to_int ch < 127 ->
-    character mode (String.of_char (Stdlib.Uchar.to_char ch))
+let decode command ((key, mods) : Notty.Unescape.key) =
+  match key, command with
+  | `ASCII ('C' | 'c'), _ when List.mem mods `Ctrl ~equal:Poly.equal -> Execute "quit"
+  | `Escape, _ -> Edit None
+  | `Enter, Some s -> Execute (String.strip s)
+  | `Backspace, Some s -> Edit (Some (String.drop_suffix s 1))
+  | `Arrow `Up, None -> Scroll (-1)
+  | `Arrow `Down, None -> Scroll 1
+  | `ASCII ch, mode -> character mode (String.of_char ch)
   | _ -> Ignore
 
 let handle t ui execute = function
@@ -52,46 +55,61 @@ let handle t ui execute = function
     execute s
   | Edit input -> t.command <- input
   | Scroll delta ->
-    let rows = Dashboard_view.capacity (LTerm_ui.size ui).rows in
+    let rows = Dashboard_view.capacity (snd (Term.size ui)) in
     let last = List.length t.routes - rows in
     t.offset <- Int.max 0 (Int.min (t.offset + delta) last)
   | Ignore -> ()
 
-let rec keys t ui execute =
-  let open Lwt.Infix in
-  LTerm_ui.wait ui
-  >>= fun event ->
-  (match event with
-   | Key k -> handle t ui execute (decode t.command k)
-   | _ -> ());
-  LTerm_ui.draw ui;
-  keys t ui execute
+let keys t ui ~quit ~reload =
+  let decoder = Notty.Unescape.create () in
+  let buffer = Bytes.create 256 in
+  let execute = execute t ~quit ~reload in
+  let rec read () =
+    Eio_unix.await_readable Unix.stdin;
+    match Unix.read Unix.stdin buffer 0 (Bytes.length buffer) with
+    | exception Unix.Unix_error ((EINTR | EAGAIN), _, _) -> read ()
+    | 0 ->
+      quit ();
+      `Stop_daemon
+    | n ->
+      Notty.Unescape.input decoder buffer 0 n;
+      drain ()
+  and drain () =
+    match Notty.Unescape.next decoder with
+    | `Key k ->
+      handle t ui execute (decode t.command k);
+      drain ()
+    | `Await ->
+      draw t ui;
+      read ()
+    | `End ->
+      quit ();
+      `Stop_daemon
+    | _ -> drain ()
+  in
+  read ()
 
 let refresh t monitor =
   Stdlib.Result.fold (Midi.drain monitor) ~ok:(sample t) ~error:(warn t)
 
-let rec tick t ui monitor last_log =
-  let open Lwt.Infix in
-  Lwt_unix.sleep 0.1
-  >>= fun () ->
+let rec tick ~sleep t ui monitor last_log size =
+  sleep 0.1;
   let previous = t.history in
   refresh t monitor;
+  let next = Term.size ui in
   let unchanged =
     phys_equal last_log t.log
+    && [%equal: int * int] size next
     && Map.equal (List.equal Patch_domain.Activity.equal) previous t.history
   in
-  if not unchanged then LTerm_ui.draw ui;
-  tick t ui monitor t.log
+  if not unchanged then draw t ui;
+  tick ~sleep t ui monitor t.log next
 
-let start monitor ~quit ~reload run =
-  let open Lwt.Infix in
-  let t = create () in
-  Lazy.force LTerm.stdout
-  >>= fun term ->
-  LTerm_ui.create term (Dashboard_view.draw t)
-  >>= fun ui ->
-  let serve () =
-    let router = run ~report:(report t ui) ~warn:(warn t) in
-    Lwt.pick [ keys t ui (execute t ~quit ~reload); tick t ui monitor []; router ]
-  in
-  Lwt.finalize serve (fun () -> LTerm_ui.quit ui)
+let start monitor ~sleep ~quit ~reload run =
+  Eio.Switch.run (fun sw ->
+    let t = create () in
+    let ui = Term.create ~dispose:false ~mouse:false ~bpaste:false () in
+    Eio.Switch.on_release sw (fun () -> Term.release ui);
+    Eio.Fiber.fork_daemon ~sw (fun () -> keys t ui ~quit ~reload);
+    Eio.Fiber.fork_daemon ~sw (fun () -> tick ~sleep t ui monitor [] (Term.size ui));
+    run ~report:(report t ui) ~warn:(warn t))

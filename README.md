@@ -7,6 +7,7 @@ meters. The project uses no custom C stubs.
 
 ## Build and test
 
+Use OCaml 5.4 or later with Eio 1.7 or later.
 Run these commands in fish from the project root. Skip the first command
 if the local `_opam` switch already exists.
 
@@ -68,8 +69,8 @@ validates the example without touching your local configuration.
 
 The router runs in the foreground. Ctrl+C or SIGTERM closes connections.
 The router takes an initial port snapshot and subscribes to CoreMIDI
-notifications. Lwt services the client thread's Core Foundation run loop
-every 100 ms. Pending changes are combined into a single refresh. Idle
+notifications. An Eio fiber services the client thread's Core Foundation
+run loop every 100 ms. Pending changes are combined into a single refresh. Idle
 ticks do not enumerate ports. A manual reload also refreshes the snapshot.
 After a failed refresh, the router retries on the next change or after
 about a second. If startup fails, it closes connections already created.
@@ -86,15 +87,17 @@ with the new configuration.
 
 ## Live dashboard
 
-In an interactive terminal, `make run` opens a Lambda-Term dashboard.
-The default mode (`TUI / 2D`) runs one Lwt loop in a separate OCaml
-domain. This loop owns the terminal, signals, reloads and route updates.
+In an interactive terminal, `make run` opens a Notty dashboard.
+The default mode (`TUI / 2D`) uses Eio's domain manager to run the
+router, keyboard reader and display refresh as three fibers on a second
+OCaml domain. The two UI fibers stop when routing ends. The terminal
+and signal handlers are restored on exit, including cancellation.
 Ctypes registers incoming MIDI threads on the main domain. They forward
 packets using an atomic snapshot of the routing table. The dashboard
 reads activity counters without blocking the forwarding thread on I/O.
 
 Use `make run SINGLE_DOMAIN=1` or `midipatch start --single-domain` to
-compare against the original shared-domain dashboard (`TUI / 1D`).
+compare against the shared-domain dashboard (`TUI / 1D`).
 The header shows the mode in terminals at least 66 columns wide.
 These modes share a process and do not pin threads to CPU cores.
 
@@ -171,7 +174,7 @@ See the [stress test guide and measured results](docs/stress.md) for the
 ## Project layout
 
 - `domain/` contains `patch_domain`. It parses configuration, validates the
-  graph, resolves ports and compares plans without system bindings or Lwt.
+  graph, resolves ports and compares plans without system bindings or Eio.
 - `lib/router.ml` reads port availability through a snapshot query.
   It validates the transition and computes the changes before issuing
   connect or disconnect commands. A failed query preserves active routes.

@@ -9,8 +9,8 @@ type ports =
   ; destinations : (string * Endpoint.Destination.t) list
   }
 
-val with_client : (t -> 'a Or_error.t Lwt.t) -> 'a Or_error.t Lwt.t
-val with_watcher : (t -> 'a Or_error.t Lwt.t) -> 'a Or_error.t Lwt.t
+val with_client : (t -> 'a Or_error.t) -> 'a Or_error.t
+val with_watcher : (t -> 'a Or_error.t) -> 'a Or_error.t
 val changed : t -> bool
 val ports : t -> ports Or_error.t
 val connect : t -> Route.t -> connection Or_error.t

@@ -1,6 +1,6 @@
 (library
  (name midipatch)
  (modules router)
- (libraries base patch_domain lwt.unix)
+ (libraries base patch_domain)
  (preprocess
   (pps ppx_jane)))

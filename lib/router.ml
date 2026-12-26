@@ -54,18 +54,16 @@ let apply commands state plan (routes, { Reconcile.add; remove }) =
          { state with active }, Error (Error.of_list (e :: errors)))
 
 let rec next_plan ~wait ~retry ~warn current =
-  let open Lwt.Infix in
-  wait ()
-  >>= function
-  | Stop -> Lwt.return_none
+  match wait () with
+  | Stop -> None
   | Idle when not retry -> next_plan ~wait ~retry ~warn current
-  | Idle | Changed -> Lwt.return_some current
+  | Idle | Changed -> Some current
   | Reload candidate ->
     Result.iter_error candidate ~f:warn;
-    Lwt.return_some (Stdlib.Result.value candidate ~default:current)
+    Some (Stdlib.Result.value candidate ~default:current)
 
 let serve ~snapshot ~commands ~initial ~wait ~report ~warn =
-  (* Only the live resource log survives Lwt cancellation. *)
+  (* Only the live resource log survives fiber cancellation. *)
   let owned = ref Reconcile.empty in
   let cleanup () =
     let active, errors = release commands !owned (Map.keys !owned) in
@@ -81,26 +79,20 @@ let serve ~snapshot ~commands ~initial ~wait ~report ~warn =
     owned := next.active;
     let proceed () =
       if first || not (Plan.equal_routes state.routes next.routes) then report next.routes;
-      let open Lwt.Infix in
-      next_plan ~wait ~retry:(Result.is_error result) ~warn next.plan
-      >>= function
-      | None -> Lwt_result.return ()
+      match next_plan ~wait ~retry:(Result.is_error result) ~warn next.plan with
+      | None -> Ok ()
       | Some plan -> loop next plan false
     in
     Stdlib.Result.fold result ~ok:proceed ~error:(fun e ->
       if first
-      then Lwt_result.fail e
+      then Error e
       else (
         warn e;
         proceed ()))
   in
   let start = { plan = initial; routes = []; active = Reconcile.empty } in
-  Lwt.finalize
+  Stdlib.Fun.protect
     (fun () ->
-       Lwt.map
-         (fun result ->
-            Or_error.combine_errors_unit (result :: List.map (cleanup ()) ~f:Result.fail))
-         (loop start initial true))
-    (fun () ->
-       List.iter (cleanup ()) ~f:warn;
-       Lwt.return_unit)
+       let result = loop start initial true in
+       Or_error.combine_errors_unit (result :: List.map (cleanup ()) ~f:Result.fail))
+    ~finally:(fun () -> List.iter (cleanup ()) ~f:warn)

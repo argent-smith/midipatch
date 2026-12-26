@@ -10,14 +10,13 @@ let load file =
 let devices () =
   Midi.with_client (fun client ->
     let open Or_error.Monad_infix in
-    Lwt.return
-      (Midi.ports client
-       >>| fun ports ->
-       let show kind ports =
-         List.iter ports ~f:(fun (name, _) -> Stdio.printf "%s  %s\n" kind name)
-       in
-       show "IN " ports.sources;
-       show "OUT" ports.destinations))
+    Midi.ports client
+    >>| fun ports ->
+    let show kind ports =
+      List.iter ports ~f:(fun (name, _) -> Stdio.printf "%s  %s\n" kind name)
+    in
+    show "IN " ports.sources;
+    show "OUT" ports.destinations)
 
 let snapshot client plan =
   let open Or_error.Monad_infix in
@@ -36,80 +35,68 @@ let report routes =
     Stdio.printf "%s → %s [%s]\n%!" e.source e.destination label)
 
 let routes plan =
-  Midi.with_client (fun client ->
-    Lwt.return (Or_error.map (snapshot client plan) ~f:report))
+  Midi.with_client (fun client -> Or_error.map (snapshot client plan) ~f:report)
 
 let warn e = Stdio.eprintf "Ошибка маршрутизации: %s\n%!" (Error.to_string_hum e)
 
-let rec next_event client ~reload ~poll file remaining =
-  let open Lwt.Infix in
-  Lwt_unix.sleep 0.1
-  >>= fun () ->
-  let changed = Midi.changed client in
-  if !reload
-  then (
-    reload := false;
-    Lwt.return (Router.Reload (load file)))
-  else if changed
-  then Lwt.return Router.Changed
+let listen sw signal notify =
+  let previous = Stdlib.Sys.signal signal (Signal_handle (fun _ -> notify ())) in
+  Eio.Switch.on_release sw (fun () -> Stdlib.Sys.set_signal signal previous)
+
+let controls sw =
+  let stopped = Atomic.make false
+  and pending = Atomic.make false in
+  let quit () = Atomic.set stopped true
+  and reload () = Atomic.set pending true in
+  listen sw Stdlib.Sys.sigint quit;
+  listen sw Stdlib.Sys.sigterm quit;
+  listen sw Stdlib.Sys.sighup reload;
+  quit, reload, stopped, pending
+
+let rec next_event client ~sleep ~stopped ~pending ~poll file remaining =
+  sleep 0.1;
+  if Atomic.get stopped
+  then Router.Stop
+  else if Atomic.exchange pending false
+  then Router.Reload (load file)
+  else if Midi.changed client
+  then Router.Changed
   else if remaining = 1
   then (
     poll ();
-    Lwt.return Router.Idle)
-  else next_event client ~reload ~poll file (remaining - 1)
+    Router.Idle)
+  else next_event client ~sleep ~stopped ~pending ~poll file (remaining - 1)
 
-let serve client ~commands ~dashboard ~poll file initial =
-  let stop, wake = Lwt.wait ()
-  and reload = ref false in
-  let quit _ = if Lwt.is_sleeping stop then Lwt.wakeup_later wake () in
-  let signals =
-    Lwt_unix.on_signal Stdlib.Sys.sighup (fun _ -> reload := true)
-    :: List.map [ Stdlib.Sys.sigint; Stdlib.Sys.sigterm ] ~f:(fun s ->
-      Lwt_unix.on_signal s quit)
-  in
-  let wait () =
-    let open Lwt.Infix in
-    Lwt.pick
-      [ (Lwt.protected stop >|= fun () -> Router.Stop)
-      ; next_event client ~reload ~poll file 10
-      ]
-  in
-  let run ~report ~warn =
-    Router.serve ~snapshot:(snapshot client) ~commands ~initial ~wait ~report ~warn
-  in
-  let start () =
+let serve client ~sleep ~commands ~dashboard ~poll file initial =
+  Eio.Switch.run (fun sw ->
+    let quit, reload, stopped, pending = controls sw in
+    let wait () = next_event client ~sleep ~stopped ~pending ~poll file 10 in
+    let run ~report ~warn =
+      Router.serve ~snapshot:(snapshot client) ~commands ~initial ~wait ~report ~warn
+    in
     match dashboard with
     | None -> run ~report ~warn
-    | Some relay ->
-      Dashboard.start
-        relay
-        ~quit:(fun () -> quit 0)
-        ~reload:(fun () -> reload := true)
-        run
-  in
-  Lwt.finalize start (fun () ->
-    List.iter signals ~f:Lwt_unix.disable_signal_handler;
-    Lwt.return_unit)
+    | Some relay -> Dashboard.start relay ~sleep ~quit ~reload run)
 
-let system_thru client =
+let system_thru client ~sleep =
   let commands =
     Router.{ connect = Midi.connect client; disconnect = Midi.disconnect client }
   in
-  serve client ~commands ~dashboard:None ~poll:Fn.ignore
+  serve client ~sleep ~commands ~dashboard:None ~poll:Fn.ignore
 
-let forward client ~plain file initial =
+let forward client ~plain ~sleep file initial =
   let monitor = not plain in
-  let open Lwt_result.Infix in
-  Lwt_result.lift (Midi.relay client ~monitor)
+  let open Or_error.Monad_infix in
+  Midi.relay client ~monitor
   >>= fun relay ->
   let commands =
     Router.{ connect = Midi.forward relay; disconnect = Midi.remove relay }
   in
   let dashboard = Option.some_if monitor relay in
   let poll () = if not monitor then Result.iter_error (Midi.drain relay) ~f:warn in
-  serve client ~commands ~dashboard ~poll file initial
+  serve client ~sleep ~commands ~dashboard ~poll file initial
 
-let start ~plain ~thru file initial =
+let start ~plain ~thru ~sleep file initial =
   Midi.with_watcher (fun client ->
     let run = if thru then system_thru client else forward client ~plain in
-    run file initial)
+    run ~sleep file initial)

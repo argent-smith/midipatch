@@ -5,9 +5,9 @@ Use the local `_opam` switch in the project root. Activate it in fish with
 
 - Write project code in OCaml. Use ctypes and Foreign for CoreMIDI without
   custom C stubs. Keep system bindings in `core_midi/` and keep `domain/`
-  free of I/O, Lwt and CoreMIDI dependencies. Call `Lwt_main.run` only at
-  the CLI boundary. Use `Or_error` and `Lwt_result` for expected failures.
-- Use Cmdliner for the CLI, Lwt for asynchronous control flow, and Base or
+  free of I/O, Eio and CoreMIDI dependencies. Call `Eio_main.run` only at
+  the CLI boundary. Use `Or_error` for expected failures.
+- Use Cmdliner for the CLI, Eio for fibers and domains, and Base or
   Core for data structures and errors. Use the standard library at system
   and third-party API boundaries.
 - Prefer infix monadic operators for dependent steps and applicative

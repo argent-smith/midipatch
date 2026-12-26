@@ -7,12 +7,13 @@ homepage: "https://github.com/argent-smith/midipatch"
 bug-reports: "https://github.com/argent-smith/midipatch/issues"
 depends: [
   "dune" {>= "3.18"}
-  "ocaml" {>= "5.3"}
+  "ocaml" {>= "5.4"}
   "base"
   "stdio"
   "cmdliner"
-  "lwt"
-  "lambda-term"
+  "eio" {>= "1.7"}
+  "eio_main"
+  "notty-community"
   "ctypes"
   "ctypes-foreign"
   "yojson"

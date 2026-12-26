@@ -37,9 +37,9 @@ let thru =
           "Use legacy CoreMIDI Thru with plain logs. Avoid on systems experiencing \
            MIDIServer crashes.")
 
-let execute f file () =
-  let open Lwt_result.Infix in
-  Lwt_result.lift (App.load file) >>= f file
+let execute f file ~sleep =
+  let open Or_error.Monad_infix in
+  App.load file >>= f ~sleep file
 
 let configured name doc f = command name doc Term.(const (execute f) $ config)
 
@@ -59,11 +59,14 @@ let main =
         "benchmark"
         "Compare Thru and OCaml callback latency on virtual ports."
         Term.(const Benchmark.run)
-    ; command "devices" "List CoreMIDI ports." Term.(const App.devices)
-    ; configured "check" "Validate the configuration offline." (fun _ plan ->
+    ; command
+        "devices"
+        "List CoreMIDI ports."
+        Term.(const (fun ~sleep:_ -> App.devices ()))
+    ; configured "check" "Validate the configuration offline." (fun ~sleep:_ _ plan ->
         Stdio.printf "Маршрутов: %d\n" (List.length (Plan.edges plan));
-        Lwt_result.return ())
-    ; configured "routes" "Check route availability." (fun _ -> App.routes)
+        Ok ())
+    ; configured "routes" "Check route availability." (fun ~sleep:_ _ -> App.routes)
     ; Cmd.v
         (Cmd.info
            "start"
@@ -73,13 +76,14 @@ let main =
   in
   Cmd.group (Cmd.info "midipatch" ~doc:"CoreMIDI routing") commands
 
-(* Ctypes registers foreign MIDI threads on domain 0. Keep one Lwt loop
-   and move its entire lifetime, including signal handling, together. *)
+(* Foreign CoreMIDI callbacks enter OCaml on domain zero. *)
 let launch (mode, run) =
-  let loop () = Lwt_main.run (run ()) in
-  match mode with
-  | Main -> loop ()
-  | Separate -> Stdlib.Domain.join (Stdlib.Domain.spawn loop)
+  Eio_main.run (fun env ->
+    let sleep = Eio.Time.Mono.sleep (Eio.Stdenv.mono_clock env) in
+    match mode with
+    | Main -> run ~sleep
+    | Separate ->
+      Eio.Domain_manager.run (Eio.Stdenv.domain_mgr env) (fun () -> run ~sleep))
 
 let () =
   let execute job =

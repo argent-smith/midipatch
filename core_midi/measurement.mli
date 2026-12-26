@@ -6,6 +6,7 @@ type backend =
 [@@deriving enumerate, sexp_of]
 
 val with_probe
-  :  backend
-  -> ((int -> float Or_error.t Lwt.t) -> 'a Or_error.t Lwt.t)
-  -> 'a Or_error.t Lwt.t
+  :  sleep:(float -> unit)
+  -> backend
+  -> ((int -> float Or_error.t) -> 'a Or_error.t)
+  -> 'a Or_error.t

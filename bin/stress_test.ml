@@ -20,15 +20,16 @@ let report label ~start ~stop input output =
   show "Задержка" r.latency;
   show "Добавленный джиттер" r.jitter
 
-let generate monitor send ~rate ~start ~stop =
-  let open Lwt.Infix in
+let generate ~sleep monitor send ~rate ~start ~stop =
   let period = 1000. /. Float.of_int rate in
   let rec loop i next =
     let t = Traffic.now monitor in
     if Float.(t >= stop)
-    then Lwt.return i
+    then i
     else if Float.(t < next)
-    then Lwt_unix.sleep ((Float.min stop next -. t) /. 1000.) >>= fun () -> loop i next
+    then (
+      sleep ((Float.min stop next -. t) /. 1000.);
+      loop i next)
     else (
       send i;
       loop (i + 1) (Float.max (next +. period) (t +. (period /. 4.))))
@@ -89,14 +90,41 @@ let inspect monitor ~start ~stop ~sent ~response_channel =
   in
   Or_error.combine_errors_unit [ full; scenes; tail; replies; controls ]
 
-let run file baseline duration rate send response_channel () =
-  let open Lwt_result.Infix in
-  Lwt_result.lift
-    (let open Or_error.Monad_infix in
-     (if Option.exists response_channel ~f:(fun n -> n < 1 || n > 16)
-      then Or_error.error_string "response-channel: 1–16"
-      else Stress.validate ~baseline ~duration ~rate)
-     >>= fun () -> App.load file >>= Stress.route)
+let background ~sleep monitor seconds =
+  let open Or_error.Monad_infix in
+  let start = Traffic.now monitor in
+  sleep (Float.of_int seconds);
+  let stop = Traffic.now monitor in
+  sleep 0.1;
+  Traffic.read monitor
+  >>= fun (source, hub) ->
+  report "Фон" ~start ~stop (Stress.clocks source) (Stress.clocks hub)
+
+let measure ~sleep monitor ~duration ~rate ~response_channel sender =
+  Stdio.printf
+    "%s. Замер %d с. Переключайте сцены сейчас.\n%!"
+    (if Option.is_some sender then "CC 119, канал 16" else "Без отправки CC")
+    duration;
+  let start = Traffic.now monitor in
+  let stop = start +. (Float.of_int duration *. 1000.) in
+  let sent =
+    match sender with
+    | None ->
+      sleep (Float.of_int duration);
+      None
+    | Some emit -> Some (generate ~sleep monitor emit ~rate ~start ~stop)
+  in
+  sleep 0.15;
+  inspect monitor ~start ~stop ~sent ~response_channel
+
+let run file baseline duration rate send response_channel ~sleep =
+  let open Or_error.Monad_infix in
+  (if Option.exists response_channel ~f:(fun n -> n < 1 || n > 16)
+   then Or_error.error_string "response-channel: 1–16"
+   else Stress.validate ~baseline ~duration ~rate)
+  >>= fun () ->
+  App.load file
+  >>= Stress.route
   >>= fun (edge : Plan.edge) ->
   Stdio.printf
     "%s → %s. Фоновый замер %d с, не переключайте сцены.\n%!"
@@ -104,36 +132,10 @@ let run file baseline duration rate send response_channel () =
     edge.destination
     baseline;
   Traffic.with_monitor edge (fun monitor ->
-    let sleep seconds = Lwt_result.ok (Lwt_unix.sleep seconds) in
-    let before = Traffic.now monitor in
-    sleep (Float.of_int baseline)
+    background ~sleep monitor baseline
     >>= fun () ->
-    let until = Traffic.now monitor in
-    sleep 0.1
-    >>= fun () ->
-    Lwt_result.lift (Traffic.read monitor)
-    >>= fun (source, hub) ->
-    Lwt_result.lift
-      (report "Фон" ~start:before ~stop:until (Stress.clocks source) (Stress.clocks hub))
-    >>= fun () ->
-    Lwt_result.lift
-      (if send then Or_error.map (Traffic.sender monitor) ~f:Option.some else Ok None)
-    >>= fun sender ->
-    Stdio.printf
-      "%s. Замер %d с. Переключайте сцены сейчас.\n%!"
-      (if send then "CC 119, канал 16" else "Без отправки CC")
-      duration;
-    let start = Traffic.now monitor in
-    let stop = start +. (Float.of_int duration *. 1000.) in
-    let measure = function
-      | None -> sleep (Float.of_int duration) >|= fun () -> None
-      | Some emit ->
-        Lwt_result.ok (generate monitor emit ~rate ~start ~stop) >|= Option.some
-    in
-    measure sender
-    >>= fun sent ->
-    sleep 0.15
-    >>= fun () -> Lwt_result.lift (inspect monitor ~start ~stop ~sent ~response_channel))
+    (if send then Or_error.map (Traffic.sender monitor) ~f:Option.some else Ok None)
+    >>= measure ~sleep monitor ~duration ~rate ~response_channel)
 
 let term config =
   let integer name default doc =

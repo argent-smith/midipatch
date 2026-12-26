@@ -16,7 +16,7 @@ val serve
   :  snapshot:(Plan.t -> Plan.routes Or_error.t)
   -> commands:'a commands
   -> initial:Plan.t
-  -> wait:(unit -> event Lwt.t)
+  -> wait:(unit -> event)
   -> report:(Plan.routes -> unit)
   -> warn:(Error.t -> unit)
-  -> unit Or_error.t Lwt.t
+  -> unit Or_error.t

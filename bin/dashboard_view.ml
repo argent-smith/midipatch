@@ -1,8 +1,9 @@
 open Base
 open Patch_domain
 open Dashboard_model
+module I = Notty.I
 
-let color r g b = LTerm_style.{ none with foreground = Some (rgb r g b) }
+let color r g b = Notty.A.fg (Notty.A.rgb_888 ~r ~g ~b)
 let accent = color 66 197 213
 let quiet = color 130 143 162
 let live = color 61 199 142
@@ -17,19 +18,21 @@ let style = function
 let clean s =
   String.map s ~f:(fun c -> if Char.to_int c < 32 || Char.to_int c = 127 then ' ' else c)
 
-let text s = LTerm_text.of_utf8_maybe_invalid (clean s)
+let text style s =
+  try I.string style (clean s) with
+  | Invalid_argument _ -> I.string amber "?"
 
-let clip n s =
-  let a = text s in
-  let len = Array.length a in
+let clip style n s =
+  let image = text style s in
+  let len = I.width image in
   if len <= n
-  then a
+  then image
   else (
     let left = (n - 1) / 2 in
-    Array.concat
-      [ Array.sub a ~pos:0 ~len:left
-      ; text "…"
-      ; Array.sub a ~pos:(len - (n - 1 - left)) ~len:(n - 1 - left)
+    I.hcat
+      [ I.hcrop 0 (len - left) image
+      ; text style "…"
+      ; I.hcrop (len - (n - 1 - left)) 0 image
       ])
 
 let volume (a : Activity.t) =
@@ -63,8 +66,8 @@ let layout t w h =
   let dest = width + 7 in
   { w; h; rows; offset; graph; meters; width; dest }
 
-let put ctx y x style s = LTerm_draw.draw_styled ctx y x ~style s
-let write ctx y x style s = put ctx y x style (text s)
+let put ctx y x image = ctx := I.pad ~l:x ~t:y image :: !ctx
+let write ctx y x style s = put ctx y x (text style s)
 
 let header ctx { w; rows; offset; _ } routes =
   let write = write ctx in
@@ -117,14 +120,14 @@ let activity ctx { meters; graph; _ } y (history : Activity.t list) =
 
 let route ctx l history i ((edge : Plan.edge), status) =
   let y = i + 3 in
-  let label x style name = put ctx y x style (clip l.width name) in
+  let label x style name = put ctx y x (clip style l.width name) in
   let endpoints src dst style dot arrow =
     label 3 src edge.source;
     label l.dest dst edge.destination;
     write ctx y 1 style dot;
     write ctx y (l.dest - 3) quiet arrow
   in
-  let normal = LTerm_style.none in
+  let normal = Notty.A.empty in
   let missing src dst reason =
     endpoints src dst amber "○" "┄";
     write ctx y l.meters amber reason
@@ -147,21 +150,20 @@ let console ctx { w; h; rows; _ } t =
   let lines = List.take t.log (h - top - 3) in
   List.iteri (List.rev lines) ~f:(fun i (time, level, s) ->
     write (top + 1 + i) 1 quiet time;
-    put (top + 1 + i) 11 (style level) (clip (w - 12) s));
+    put (top + 1 + i) 11 (clip (style level) (w - 12) s));
   match t.command with
   | Some s -> write (h - 1) 1 accent (": " ^ s ^ "▏")
   | None -> write (h - 1) 1 quiet "↑↓ пути  r обновить  : команда  c очистить  q выход"
 
-let draw t ui matrix =
-  let size = LTerm_ui.size ui in
-  let ctx = LTerm_draw.context matrix size in
-  LTerm_draw.clear ctx;
-  if size.cols < 56 || size.rows < 9
+let draw t (w, h) =
+  let ctx = ref [] in
+  if w < 56 || h < 9
   then write ctx 0 0 amber "midipatch   ≥ 56 × 9   q выход"
   else (
-    let l = layout t size.cols size.rows in
+    let l = layout t w h in
     header ctx l t.routes;
     columns ctx l;
     List.take (List.drop t.routes l.offset) l.rows
     |> List.iteri ~f:(route ctx l t.history);
-    console ctx l t)
+    console ctx l t);
+  I.zcat !ctx

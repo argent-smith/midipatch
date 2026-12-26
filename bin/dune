@@ -5,8 +5,11 @@
   base
   stdio
   cmdliner
-  lwt.unix
-  lambda-term
+  eio
+  eio_main
+  eio.unix
+  notty-community
+  notty-community.unix
   midipatch
   patch_domain
   core_midi

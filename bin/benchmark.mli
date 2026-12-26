@@ -1,1 +1,1 @@
-val run : unit -> unit Base.Or_error.t Lwt.t
+val run : sleep:(float -> unit) -> unit Base.Or_error.t

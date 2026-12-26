@@ -46,13 +46,12 @@ let receive ms samples failure packets _ _ =
 
 let with_monitor (edge : Plan.edge) f =
   Session.with_session (fun ({ api = (module B); client; retain; _ } as session) ->
-    let open Lwt_result.Infix in
+    let open Or_error.Monad_infix in
     let sources = B.sources () in
-    Lwt_result.lift
-      (Or_error.map2
-         (find sources edge.source)
-         (find sources edge.destination)
-         ~f:(fun a b -> a, b))
+    Or_error.map2
+      (find sources edge.source)
+      (find sources edge.destination)
+      ~f:(fun a b -> a, b)
     >>= fun (source, hub) ->
     let ms, time = timebase () in
     let failure = Atomic.make None in

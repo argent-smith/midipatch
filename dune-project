@@ -7,7 +7,7 @@
 (package
  (name midipatch)
  (synopsis "CoreMIDI router for macOS")
- (depends (ocaml (>= 5.3)) base stdio cmdliner lwt lambda-term ctypes ctypes-foreign yojson
+ (depends (ocaml (>= 5.4)) base stdio cmdliner (eio (>= 1.7)) eio_main notty-community ctypes ctypes-foreign yojson
   ppx_jane ppx_yojson_conv ppx_yojson_conv_lib (alcotest :with-test)
   (ocaml-lsp-server :with-dev-setup)
   (ocamlformat (and :with-dev-setup (= 0.30.0)))))

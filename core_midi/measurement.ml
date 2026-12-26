@@ -7,7 +7,8 @@ type backend =
   | Ocaml_callback
 [@@deriving enumerate, sexp_of]
 
-let create ({ api = (module B); client; retain; _ } as session : Session.t) backend =
+let create ~sleep ({ api = (module B); client; retain; _ } as session : Session.t) backend
+  =
   let open B in
   let received = Atomic.make None
   and expected = Atomic.make "" in
@@ -40,7 +41,6 @@ let create ({ api = (module B); client; retain; _ } as session : Session.t) back
       , fun () -> Relay.disconnect relay src dst )
   in
   let sample index =
-    let open Lwt.Infix in
     let message = Probe.message index in
     let packet = allocate_n char ~count:512 |> to_voidp in
     let pos = start_packet packet in
@@ -53,26 +53,25 @@ let create ({ api = (module B); client; retain; _ } as session : Session.t) back
            Unsigned.UInt64.zero
            (Unsigned.Size_t.of_int 3)
            message)
-    then Lwt.return (Or_error.error_string "MIDIPacketListAdd")
+    then Or_error.error_string "MIDIPacketListAdd"
     else (
       Atomic.set expected message;
       Atomic.set received None;
       let before = timestamp () in
       check "MIDIReceived" (inject src packet);
       let rec wait remaining =
-        Option.map (Atomic.get received) ~f:(fun at ->
-          Lwt_result.return (Int64.to_float Int64.(at - before) /. 1000.))
-        |> Option.value_or_thunk ~default:(fun () ->
-          if remaining = 0
-          then Lwt_result.fail (Error.of_string "Нет ответа CoreMIDI")
-          else Lwt_unix.sleep 0.001 >>= fun () -> wait (remaining - 1))
+        match Atomic.get received with
+        | Some at -> Ok (Int64.to_float Int64.(at - before) /. 1000.)
+        | None when remaining = 0 -> Or_error.error_string "Нет ответа CoreMIDI"
+        | None ->
+          sleep 0.001;
+          wait (remaining - 1)
       in
-      Lwt.map
-        (fun result -> Or_error.map2 (check_send ()) result ~f:(fun () delay -> delay))
-        (wait 500))
+      let result = wait 500 in
+      Or_error.map2 (check_send ()) result ~f:(fun () delay -> delay))
   in
   sample, stop
 
-let with_probe backend f =
+let with_probe ~sleep backend f =
   Session.with_session (fun session ->
-    Session.scoped (fun () -> create session backend) f)
+    Session.scoped (fun () -> create ~sleep session backend) f)

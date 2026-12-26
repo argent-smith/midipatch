@@ -85,18 +85,15 @@ let execute
     record (-n);
     if n = fail_close then failwith "ошибка закрытия" else Ok ()
   in
-  let wait () =
-    Lwt.return (Option.value (Queue.dequeue remaining) ~default:Router.Stop)
-  in
+  let wait () = Option.value (Queue.dequeue remaining) ~default:Router.Stop in
   let result =
-    Lwt_main.run
-      (Router.serve
-         ~snapshot:read
-         ~commands:{ connect; disconnect }
-         ~initial
-         ~wait
-         ~report:ignore
-         ~warn:(fun _ -> Int.incr warnings))
+    Router.serve
+      ~snapshot:read
+      ~commands:{ connect; disconnect }
+      ~initial
+      ~wait
+      ~report:ignore
+      ~warn:(fun _ -> Int.incr warnings)
   in
   Result.is_ok result, List.rev !log, !warnings
 
@@ -119,7 +116,7 @@ let rollback () =
     (false, [ 2; 3; -2 ], 0)
     (execute ~initial:(plan [ "A", "B"; "A", "C" ]) ~fail_connect:3 [])
 
-let cancellation () =
+let check_cleanup run =
   let closed = ref [] in
   let commands =
     Router.
@@ -130,17 +127,24 @@ let cancellation () =
             Ok ())
       }
   in
-  let p =
-    Router.serve
-      ~snapshot
-      ~commands
-      ~initial:ab
-      ~wait:(fun () -> fst (Lwt.task ()))
-      ~report:ignore
-      ~warn:ignore
+  let serve wait =
+    Router.serve ~snapshot ~commands ~initial:ab ~wait ~report:ignore ~warn:ignore
   in
-  Lwt.cancel p;
-  Alcotest.(check (list int)) "отмена" [ 2 ] !closed
+  run serve;
+  Alcotest.(check (list int)) "cleanup once" [ 2 ] !closed
+
+let cancellation () =
+  check_cleanup (fun serve ->
+    Eio_main.run (fun env ->
+      Eio.Domain_manager.run (Eio.Stdenv.domain_mgr env) (fun () ->
+        let route () = serve Eio.Fiber.await_cancel in
+        Eio.Fiber.first route (fun () -> Ok ())))
+    |> Or_error.ok_exn)
+
+let failed_wait () =
+  check_cleanup (fun serve ->
+    Alcotest.check_raises "wait failure" Stdlib.Exit (fun () ->
+      ignore (serve (fun () -> raise Stdlib.Exit))))
 
 let stats () =
   let s = Statistics.summarize [ 4.; 1.; 3.; 2. ] |> Or_error.ok_exn in
@@ -229,6 +233,7 @@ let () =
             expect (true, [ 2; -2 ], 1) (execute ~read [ reload [ "A", "C" ]; Changed ]))
         ; test "missing sides" missing
         ; test "cancel" cancellation
+        ; test "exception cleanup" failed_wait
         ; test "add before remove" (fun () ->
             expect (true, [ 2; 3; -2; -3 ], 0) (execute [ reload [ "A", "C" ] ]))
         ; test "partial reload" (fun () ->

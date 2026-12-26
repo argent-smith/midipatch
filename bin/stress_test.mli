@@ -1,1 +1,3 @@
-val term : string Cmdliner.Term.t -> (unit -> unit Base.Or_error.t Lwt.t) Cmdliner.Term.t
+val term
+  :  string Cmdliner.Term.t
+  -> (sleep:(float -> unit) -> unit Base.Or_error.t) Cmdliner.Term.t

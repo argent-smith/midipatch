@@ -69,6 +69,9 @@ events per port. A failed baseline prevents CC transmission.
 
 ## Callback relay on hardware
 
+The results below predate the Eio migration. Repeat the same tests on
+hardware before drawing conclusions about the current scheduler.
+
 On 26 December 2026 the Launchpad Pro MK3 sent Clock to Midihub USB A
 through the OCaml relay. The monitor measured the return to the Mac with
 all five downstream routes enabled. These numbers exclude instrument
