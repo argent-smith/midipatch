@@ -8,9 +8,8 @@ let available () =
   && Option.value_map (Stdlib.Sys.getenv_opt "TERM") ~default:false ~f:(fun s ->
     not (String.is_empty s || String.equal s "dumb"))
 
-let report t ui monitor routes =
+let report t ui routes =
   update_routes t routes;
-  Result.iter monitor ~f:(fun m -> Result.iter_error (Midi.watch m routes) ~f:(warn t));
   LTerm_ui.draw ui
 
 let execute t ~quit ~reload = function
@@ -69,8 +68,7 @@ let rec keys t ui execute =
   keys t ui execute
 
 let refresh t monitor =
-  Result.iter monitor ~f:(fun m ->
-    Stdlib.Result.fold (Midi.drain m) ~ok:(sample t) ~error:(warn t))
+  Stdlib.Result.fold (Midi.drain monitor) ~ok:(sample t) ~error:(warn t)
 
 let rec tick t ui monitor last_log =
   let open Lwt.Infix in
@@ -85,17 +83,15 @@ let rec tick t ui monitor last_log =
   if not unchanged then LTerm_ui.draw ui;
   tick t ui monitor t.log
 
-let start client ~quit ~reload run =
+let start monitor ~quit ~reload run =
   let open Lwt.Infix in
   let t = create () in
-  let monitor = Midi.monitor client in
-  Result.iter_error monitor ~f:(warn t);
   Lazy.force LTerm.stdout
   >>= fun term ->
   LTerm_ui.create term (Dashboard_view.draw t)
   >>= fun ui ->
   let serve () =
-    let router = run ~report:(report t ui monitor) ~warn:(warn t) in
+    let router = run ~report:(report t ui) ~warn:(warn t) in
     Lwt.pick [ keys t ui (execute t ~quit ~reload); tick t ui monitor []; router ]
   in
   Lwt.finalize serve (fun () -> LTerm_ui.quit ui)

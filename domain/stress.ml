@@ -98,6 +98,31 @@ let check_controls ~sent samples =
   then Or_error.error_string "Нарушена последовательность CC"
   else Ok ()
 
+let check_order label times =
+  let rec loop index = function
+    | a :: (b :: _ as rest) ->
+      if Float.(b > a)
+      then loop (index + 1) rest
+      else
+        Or_error.errorf
+          "Clock %s #%d: интервал %.4f мс, нарушен порядок меток"
+          label
+          index
+          (b -. a)
+    | _ -> Ok ()
+  in
+  loop 2 times
+
+let check_delays ~half delays =
+  match List.findi delays ~f:(fun _ d -> Float.(d < 0. || d >= half)) with
+  | None -> Ok ()
+  | Some (i, d) ->
+    Or_error.errorf
+      "Clock #%d: задержка %.4f мс вне диапазона [0, %.4f) мс"
+      (i + 1)
+      d
+      half
+
 let analyze ~start ~stop input output =
   let src = List.filter input ~f:(fun t -> Float.(t >= start && t < stop)) in
   let pulses = List.length src in
@@ -115,18 +140,18 @@ let analyze ~start ~stop input output =
     then Or_error.errorf "Clock: вход %d, возврат %d" pulses (List.length dst)
     else (
       let delays = List.map2_exn dst src ~f:( -. ) in
-      if
-        (not
-           (List.is_sorted_strictly src ~compare:Float.compare
-            && List.is_sorted_strictly dst ~compare:Float.compare))
-        || List.exists delays ~f:(fun d -> Float.(d < 0. || d >= half))
-      then Or_error.error_string "Неоднозначное соответствие импульсов Clock"
-      else (
-        let changes =
-          List.map2_exn (List.tl_exn delays) (List.drop_last_exn delays) ~f:(fun a b ->
-            Float.abs (a -. b))
-        in
-        Or_error.map2
-          (Statistics.summarize delays)
-          (Statistics.summarize changes)
-          ~f:(fun latency jitter -> { pulses; bpm = 2500. /. period; latency; jitter }))))
+      let open Or_error.Monad_infix in
+      check_order "вход" src
+      >>= fun () ->
+      check_order "возврат" dst
+      >>= fun () ->
+      check_delays ~half delays
+      >>= fun () ->
+      let changes =
+        List.map2_exn (List.tl_exn delays) (List.drop_last_exn delays) ~f:(fun a b ->
+          Float.abs (a -. b))
+      in
+      Or_error.map2
+        (Statistics.summarize delays)
+        (Statistics.summarize changes)
+        ~f:(fun latency jitter -> { pulses; bpm = 2500. /. period; latency; jitter })))

@@ -76,6 +76,9 @@ let header ctx { w; rows; offset; _ } routes =
     14
     (if ready = count then live else amber)
     (Printf.sprintf "%d/%d подключено" ready count);
+  if w >= 66
+  then
+    write 0 34 quiet (if Stdlib.Domain.is_main_domain () then "TUI / 1D" else "TUI / 2D");
   if count > rows
   then
     write

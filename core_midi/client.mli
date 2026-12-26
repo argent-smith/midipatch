@@ -10,12 +10,15 @@ type ports =
   }
 
 val with_client : (t -> 'a Or_error.t Lwt.t) -> 'a Or_error.t Lwt.t
+val with_watcher : (t -> 'a Or_error.t Lwt.t) -> 'a Or_error.t Lwt.t
+val changed : t -> bool
 val ports : t -> ports Or_error.t
 val connect : t -> Route.t -> connection Or_error.t
 val disconnect : t -> connection -> unit Or_error.t
 
-type monitor
+type relay
 
-val monitor : t -> monitor Or_error.t
-val watch : monitor -> Plan.routes -> unit Or_error.t
-val drain : monitor -> (int * Activity.t) list Or_error.t
+val relay : t -> monitor:bool -> relay Or_error.t
+val forward : relay -> Route.t -> Route.t Or_error.t
+val remove : relay -> Route.t -> unit Or_error.t
+val drain : relay -> (int * Activity.t) list Or_error.t

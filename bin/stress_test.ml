@@ -135,7 +135,7 @@ let run file baseline duration rate send response_channel () =
     sleep 0.15
     >>= fun () -> Lwt_result.lift (inspect monitor ~start ~stop ~sent ~response_channel))
 
-let command config =
+let term config =
   let integer name default doc =
     Arg.(value & opt int default & info [ name ] ~docv:"N" ~doc)
   in
@@ -162,10 +162,4 @@ let command config =
           ~doc:
             "Send real CC 119 on channel 16 to the hub. Check downstream devices first.")
   in
-  Cmd.v
-    (Cmd.info
-       "stress"
-       ~doc:
-         "Measure live Clock latency and jitter on an existing route. Passive unless \
-          --send is set.")
-    Term.(const run $ config $ baseline $ duration $ rate $ send $ response_channel)
+  Term.(const run $ config $ baseline $ duration $ rate $ send $ response_channel)

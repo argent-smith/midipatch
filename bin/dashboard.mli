@@ -3,7 +3,7 @@ open Base
 val available : unit -> bool
 
 val start
-  :  Core_midi.Client.t
+  :  Core_midi.Client.relay
   -> quit:(unit -> unit)
   -> reload:(unit -> unit)
   -> (report:(Patch_domain.Plan.routes -> unit)

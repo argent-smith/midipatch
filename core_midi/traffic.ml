@@ -45,7 +45,7 @@ let receive ms samples failure packets _ _ =
   | exn -> Atomic.set failure (Some (Error.of_exn exn))
 
 let with_monitor (edge : Plan.edge) f =
-  Session.with_session (fun ({ api = (module B); client; retain } as session) ->
+  Session.with_session (fun ({ api = (module B); client; retain; _ } as session) ->
     let open Lwt_result.Infix in
     let sources = B.sources () in
     Lwt_result.lift

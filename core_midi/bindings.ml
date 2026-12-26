@@ -28,7 +28,12 @@ module Make () = struct
     Exn.protect ~finally:(fun () -> release v) ~f:(fun () -> f v)
 
   let client_create =
-    bind "MIDIClientCreate" (obj @-> obj @-> obj @-> ptr int @-> returning int)
+    let notify = Foreign.funptr_opt ~runtime_lock:true (obj @-> obj @-> returning void) in
+    Foreign.foreign
+      ~from:core
+      ~release_runtime_lock:true
+      "MIDIClientCreate"
+      (obj @-> notify @-> obj @-> ptr int @-> returning int)
 
   let client_dispose =
     Foreign.foreign
@@ -69,12 +74,24 @@ module Make () = struct
     fun () ->
       List.init
         (Unsigned.Size_t.to_int (count ()))
-        ~f:(fun i ->
-          let id = get (Unsigned.Size_t.of_int i) in
-          name id, id)
+        ~f:(fun i -> get (Unsigned.Size_t.of_int i))
 
-  let sources = enumerate "Source"
-  let destinations = enumerate "Destination"
+  let source_ids = enumerate "Source"
+  let destination_ids = enumerate "Destination"
+  let unique_id = Foreign.foreign_value ~from:core "kMIDIPropertyUniqueID" obj
+
+  let integer_property =
+    bind "MIDIObjectGetIntegerProperty" (int @-> obj @-> ptr int @-> returning int)
+
+  (* A disappearing source can still be in the cached endpoint list. *)
+  let source_gone id =
+    poll_changes ();
+    (not (List.mem (source_ids ()) id ~equal:Int.equal))
+    || integer_property id !@unique_id (allocate int 0) = -50
+
+  let named ids = List.map (ids ()) ~f:(fun id -> name id, id)
+  let sources () = named source_ids
+  let destinations () = named destination_ids
 
   (* The macOS SDK MIDIThruConnectionParams layout has eight endpointRef/uniqueID
      pairs per direction, followed by the channel map, transforms and filters. *)
@@ -141,7 +158,15 @@ module Make () = struct
       "MIDIPortDisconnectSource"
       (int @-> int @-> returning int)
 
-  let attach = bind "MIDIPortConnectSource" (int @-> int @-> obj @-> returning int)
+  (* Connecting can wait for an in-flight read callback, which needs the
+     OCaml domain lock. Only native handles and an opaque tag cross here. *)
+  let attach =
+    Foreign.foreign
+      ~from:core
+      ~release_runtime_lock:true
+      "MIDIPortConnectSource"
+      (int @-> int @-> obj @-> returning int)
+
   let send = bind "MIDISend" (int @-> int @-> obj @-> returning int)
   let inject = bind "MIDIReceived" (int @-> obj @-> returning int)
   let start_packet = bind "MIDIPacketListInit" (obj @-> returning obj)

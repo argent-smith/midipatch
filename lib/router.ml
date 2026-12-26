@@ -7,7 +7,8 @@ type 'a commands =
   }
 
 type event =
-  | Tick
+  | Idle
+  | Changed
   | Reload of Plan.t Or_error.t
   | Stop
 
@@ -52,6 +53,17 @@ let apply commands state plan (routes, { Reconcile.add; remove }) =
          let active, errors = release commands active added in
          { state with active }, Error (Error.of_list (e :: errors)))
 
+let rec next_plan ~wait ~retry ~warn current =
+  let open Lwt.Infix in
+  wait ()
+  >>= function
+  | Stop -> Lwt.return_none
+  | Idle when not retry -> next_plan ~wait ~retry ~warn current
+  | Idle | Changed -> Lwt.return_some current
+  | Reload candidate ->
+    Result.iter_error candidate ~f:warn;
+    Lwt.return_some (Stdlib.Result.value candidate ~default:current)
+
 let serve ~snapshot ~commands ~initial ~wait ~report ~warn =
   (* Only the live resource log survives Lwt cancellation. *)
   let owned = ref Reconcile.empty in
@@ -70,13 +82,10 @@ let serve ~snapshot ~commands ~initial ~wait ~report ~warn =
     let proceed () =
       if first || not (Plan.equal_routes state.routes next.routes) then report next.routes;
       let open Lwt.Infix in
-      wait ()
+      next_plan ~wait ~retry:(Result.is_error result) ~warn next.plan
       >>= function
-      | Stop -> Lwt_result.return ()
-      | Tick -> loop next next.plan false
-      | Reload candidate ->
-        Result.iter_error candidate ~f:warn;
-        loop next (Stdlib.Result.value candidate ~default:next.plan) false
+      | None -> Lwt_result.return ()
+      | Some plan -> loop next plan false
     in
     Stdlib.Result.fold result ~ok:proceed ~error:(fun e ->
       if first

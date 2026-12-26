@@ -7,10 +7,9 @@ type backend =
   | Ocaml_callback
 [@@deriving enumerate, sexp_of]
 
-let create ({ api = (module B); client; retain } : Session.t) backend =
+let create ({ api = (module B); client; retain; _ } as session : Session.t) backend =
   let open B in
   let received = Atomic.make None
-  and send_status = Atomic.make 0
   and expected = Atomic.make "" in
   let receive packets _ _ =
     let at = timestamp () in
@@ -29,20 +28,16 @@ let create ({ api = (module B); client; retain } : Session.t) backend =
     endpoint client "midipatch benchmark sink" (fun c n ->
       make_dst c n (retain receive) null)
   in
-  let stop =
+  let check_send, stop =
     match backend with
     | System_thru ->
       let id = connect src dst in
-      fun () -> disconnect id
+      (fun () -> Ok ()), fun () -> disconnect id
     | Ocaml_callback ->
-      let output = endpoint client "midipatch benchmark output" make_out in
-      let relay packets _ _ = Atomic.set send_status (send output dst packets) in
-      let input =
-        endpoint client "midipatch benchmark input" (fun c n ->
-          make_in c n (retain relay) null)
-      in
-      check "MIDIPortConnectSource" (attach input src null);
-      Fn.ignore
+      let relay = Relay.create session ~monitor:true in
+      Relay.connect relay src dst;
+      ( (fun () -> Result.map (Relay.drain relay) ~f:Fn.ignore)
+      , fun () -> Relay.disconnect relay src dst )
   in
   let sample index =
     let open Lwt.Infix in
@@ -62,21 +57,19 @@ let create ({ api = (module B); client; retain } : Session.t) backend =
     else (
       Atomic.set expected message;
       Atomic.set received None;
-      Atomic.set send_status 0;
       let before = timestamp () in
       check "MIDIReceived" (inject src packet);
       let rec wait remaining =
         Option.map (Atomic.get received) ~f:(fun at ->
           Lwt_result.return (Int64.to_float Int64.(at - before) /. 1000.))
         |> Option.value_or_thunk ~default:(fun () ->
-          let status = Atomic.get send_status in
-          if status <> 0
-          then Lwt_result.fail (Error.createf "MIDISend (%d)" status)
-          else if remaining = 0
+          if remaining = 0
           then Lwt_result.fail (Error.of_string "Нет ответа CoreMIDI")
           else Lwt_unix.sleep 0.001 >>= fun () -> wait (remaining - 1))
       in
-      wait 500)
+      Lwt.map
+        (fun result -> Or_error.map2 (check_send ()) result ~f:(fun () delay -> delay))
+        (wait 500))
   in
   sample, stop
 

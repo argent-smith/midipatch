@@ -112,7 +112,7 @@ let lifecycle () =
     steps := List.tl_exn !steps;
     resolve p [ "A", 1 ] (Option.value_map head ~default:[] ~f:(fun i -> [ "B", i ]))
   in
-  expect (true, [ 2; -2; 3; -3 ], 0) (execute ~read [ Tick; Tick; Tick ])
+  expect (true, [ 2; -2; 3; -3 ], 0) (execute ~read [ Changed; Changed; Changed ])
 
 let rollback () =
   expect
@@ -199,6 +199,24 @@ let () =
         ] )
     ; ( "runtime"
       , [ test "hotplug" lifecycle
+        ; test "idle does not enumerate ports" (fun () ->
+            let reads = ref 0 in
+            let read p =
+              Int.incr reads;
+              snapshot p
+            in
+            expect
+              (true, [ 2; -2 ], 0)
+              (execute ~read [ Idle; Idle; Changed; Idle; Idle ]);
+            Alcotest.(check int) "initial and changed" 2 !reads)
+        ; test "retry failed snapshot without a new notification" (fun () ->
+            let reads = ref 0 in
+            let read p =
+              Int.incr reads;
+              if !reads = 2 then Or_error.error_string "offline" else snapshot p
+            in
+            expect (true, [ 2; -2 ], 1) (execute ~read [ Changed; Idle; Idle ]);
+            Alcotest.(check int) "one retry" 3 !reads)
         ; test "cleanup" rollback
         ; test "snapshot failure issues no commands" (fun () ->
             expect (false, [], 0) (execute ~read:(fun _ -> failwith "snapshot") []))
@@ -208,7 +226,7 @@ let () =
               Int.incr calls;
               if !calls = 2 then Or_error.error_string "snapshot" else snapshot p
             in
-            expect (true, [ 2; -2 ], 1) (execute ~read [ reload [ "A", "C" ]; Tick ]))
+            expect (true, [ 2; -2 ], 1) (execute ~read [ reload [ "A", "C" ]; Changed ]))
         ; test "missing sides" missing
         ; test "cancel" cancellation
         ; test "add before remove" (fun () ->
@@ -216,15 +234,15 @@ let () =
         ; test "partial reload" (fun () ->
             expect
               (true, [ 2; 3; 4; -3; -2 ], 1)
-              (execute ~fail_connect:4 [ reload [ "A", "C"; "A", "D" ]; Tick ]))
+              (execute ~fail_connect:4 [ reload [ "A", "C"; "A", "D" ]; Changed ]))
         ; test "ambiguous reload" (fun () ->
-            expect (true, [ 2; -2 ], 1) (execute [ reload [ "A", "X" ]; Tick ]))
+            expect (true, [ 2; -2 ], 1) (execute [ reload [ "A", "X" ]; Changed ]))
         ; test "invalid reload" (fun () ->
             expect
               (true, [ 2; -2 ], 1)
-              (execute [ Reload (Or_error.error_string "ошибка"); Tick ]))
+              (execute [ Reload (Or_error.error_string "ошибка"); Changed ]))
         ; test "transient cycle" (fun () ->
-            expect (true, [ 2; -2 ], 1) (execute [ reload [ "B", "A" ]; Tick ]))
+            expect (true, [ 2; -2 ], 1) (execute [ reload [ "B", "A" ]; Changed ]))
         ; test "disconnect failure" (fun () ->
             expect
               (false, [ 2; 3; -2; -3; -2 ], 1)
@@ -286,6 +304,13 @@ let () =
                   true
                   (Result.is_error
                      (Stress.analyze ~start:0. ~stop:40. [ 0.; 20. ] output))))
+        ; test "identify ambiguous clock samples" (fun () ->
+            let analyze = Stress.analyze ~start:0. ~stop:60. in
+            let input = [ 0.; 20.; 40. ] in
+            expect_errors (analyze input [ 1.; 1.; 41. ]) [ "возврат #2" ];
+            expect_errors (analyze [ 0.; 0.; 40. ] [ 1.; 21.; 41. ]) [ "вход #2" ];
+            expect_errors (analyze input [ 1.; 30.; 41. ]) [ "#2"; "10.0000" ];
+            expect_errors (analyze input [ -1.; 21.; 41. ]) [ "#1"; "-1.0000" ])
         ; test "scene replies" (fun () ->
             let r = Stress.responses [ 1.; 10. ] [ 2.; 12. ] |> Or_error.ok_exn in
             Alcotest.(check (float 0.001)) "median" 1.5 r.p50;

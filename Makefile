@@ -26,7 +26,7 @@ devices benchmark:
 	@$(MIDIPATCH) $@
 
 start:
-	@$(MIDIPATCH) start -c "$(CONFIG)" $(if $(filter 1,$(PLAIN)),--plain)
+	@$(MIDIPATCH) start -c "$(CONFIG)" $(if $(filter 1,$(PLAIN)),--plain) $(if $(filter 1,$(SINGLE_DOMAIN)),--single-domain)
 
 check routes:
 	@$(MIDIPATCH) $@ -c "$(CONFIG)"
@@ -53,7 +53,7 @@ targets:
 	  'make devices   List CoreMIDI ports' \
 	  'make check     Validate the configuration offline' \
 	  'make routes    Check port availability without connecting' \
-	  'make run       Start routing with dashboard (PLAIN=1 for logs)' \
+	  'make run       Start routing (PLAIN=1 for logs, SINGLE_DOMAIN=1 for shared TUI)' \
 	  'make benchmark Run the virtual MIDI benchmark' \
 	  'make stress    Measure Clock (SEND=1 sends CC 119 on channel 16)' \
 	  'Override config/routes.json with CONFIG=path for check, routes, run and stress.'

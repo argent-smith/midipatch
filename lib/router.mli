@@ -7,7 +7,8 @@ type 'a commands =
   }
 
 type event =
-  | Tick
+  | Idle
+  | Changed
   | Reload of Plan.t Or_error.t
   | Stop
 

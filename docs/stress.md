@@ -67,7 +67,116 @@ ports. They cannot detect a pause common to both streams. The monitor
 allows 150 ms for trailing replies and buffers up to 500,000 relevant
 events per port. A failed baseline prevents CC transmission.
 
-## Recorded measurements
+## Callback relay on hardware
+
+On 26 December 2026 the Launchpad Pro MK3 sent Clock to Midihub USB A
+through the OCaml relay. The monitor measured the return to the Mac with
+all five downstream routes enabled. These numbers exclude instrument
+response, patch loading and audio latency.
+
+### Load test at 180 BPM
+
+The two-domain dashboard and CoreMIDI notifications were enabled. The
+60-second run at 180.45 BPM returned **4,331 of 4,331 Clock pulses**.
+All **29,171 CC messages** came back in order at 486.2 CC/s against a
+target of 500 CC/s. All **40 scene requests** on channel 16 had a PC
+response on channel 8. The test used this command.
+
+```fish
+make stress SEND=1 BASELINE=12 DURATION=60 RATE=500 RESPONSE_CHANNEL=8
+```
+
+The editor reported no MIDI mappings. In simulation the preset passed
+all 128 values of CC 119 on channel 16 unchanged. Both scene commands
+produced the same 22 output messages with and without the CC stream.
+The editor preset and revision matched before and after the test.
+The simulation does not establish how other receivers handle CC 119.
+
+Latency in ms. The scene and tail windows are subsets of the full minute.
+
+| Window | Count | p50 | p95 | p99 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Clock baseline, 12 s | 867 | 0.7290 | 1.1005 | 1.7689 | 4.6819 |
+| Clock full minute | 4331 | 0.6567 | 0.8375 | 1.3534 | 4.8591 |
+| Clock during scenes | 1708 | 0.6566 | 0.8430 | 1.2439 | 4.8591 |
+| Clock after scenes | 360 | 0.6465 | 0.7940 | 1.3284 | 3.4196 |
+| PC response | 40 | 1.1499 | 1.5222 | 1.6723 | 1.6723 |
+
+Added Clock jitter in ms.
+
+| Window | p50 | p95 | p99 | Max |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 0.0517 | 0.6666 | 1.5626 | 3.9212 |
+| Full minute | 0.0718 | 0.3515 | 1.2493 | 4.2645 |
+| During scenes | 0.0673 | 0.3374 | 1.2723 | 4.2645 |
+| After scenes | 0.0770 | 0.3762 | 1.4521 | 2.7445 |
+
+Clock latency p95 during scene changes was close to the full-minute
+value. One run cannot establish a worst-case bound or show that adding
+load improves timing.
+
+### Passive comparisons
+
+Each row is one accepted 60-second run. Use
+`make stress BASELINE=2 DURATION=60` with the router running separately.
+Plain disables the dashboard. 1D shares a domain with the dashboard.
+2D runs the dashboard in a separate domain. Polling refers to the earlier
+one-second port scan. Events refers to the CoreMIDI notification build.
+
+| Ports | Mode | BPM | Clock | p50 | p95 | p99 | Max | Jitter p95 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Poll | Plain | 60 | 1444 | 0.7074 | 0.7967 | 2.1004 | 9.8636 | 0.1679 |
+| Poll | 1D | 60 | 1443 | 0.7386 | 1.5015 | 5.4265 | 8.4295 | 3.0678 |
+| Poll | 2D | 60 | 1444 | 0.7175 | 1.1478 | 2.4660 | 6.7957 | 0.7064 |
+| Poll | 2D | 120 | 2887 | 0.7273 | 1.2007 | 2.2981 | 9.9476 | 0.7717 |
+| Poll | 2D | 180 | 4331 | 0.7095 | 1.0461 | 1.7550 | 6.7700 | 0.5006 |
+| Events | 2D | 180 | 4331 | 0.7118 | 0.9250 | 1.2610 | 3.9482 | 0.3225 |
+| Events | 2D | 180 | 4331 | 0.7172 | 0.9546 | 1.4173 | 4.9288 | 0.4998 |
+
+The accepted rows understate outliers. At 180 BPM the matching limit
+was about 6.927 ms. The following series include rejected minutes.
+Values are the first ambiguous delay reported in each rejected window,
+in ms. Equal return timestamps also invalidate a window.
+
+| 180 BPM series | Accepted | Rejection details |
+| --- | ---: | --- |
+| Poll, 2D, initial | 0/3 | 6.9557, equal timestamps, 9.9513 |
+| Poll, Plain | 0/3 | 6.9930, 8.3680, 9.5602 |
+| Poll, 2D, reconnect fix | 1/3 | Equal timestamps, 9.3176 |
+| Events, 2D | 2/3 | 12.3982 |
+
+The operator stopped the router during one additional event-driven run
+(4,331 input pulses and 2,715 returns). Its replacement completed after
+restart. The table excludes that interrupted attempt. At 60 BPM a plain
+run also failed the matching check at 23.0855 ms. A 1D run recorded
+1,444 inputs and 1,402 returns around a process change. These samples
+cannot establish whether a particular pulse was lost.
+
+### Virtual diagnostics
+
+A separate five-output test timed 5,000 packets at the fifth virtual
+receiver. Each mode delivered 25,000 packets across all outputs.
+The following numbers are in **microseconds** and exclude USB.
+
+| Mode | p50 | p95 | p99 | Max |
+| --- | ---: | ---: | ---: | ---: |
+| Plain | 96.67 | 231.46 | 1621.46 | 9460.54 |
+| 1D | 107.21 | 252.00 | 1527.33 | 5281.54 |
+| 2D | 95.88 | 200.62 | 1065.75 | 5000.50 |
+
+In a separate plain-mode trace, a 7.42 ms outlier fell outside the
+tracked GC phases. With runtime tracing enabled, a one-second port scan
+gave 1.43 ms p99 and 6.25 ms maximum latency. A ten-second scan gave
+1.07 ms and 3.69 ms respectively. These short trials motivated testing
+notifications. They do not isolate GC or port scanning as the cause of
+the hardware outliers. No GC correction was subtracted.
+
+With notifications enabled, the steady virtual route delivered all
+24,000 packets while another source disconnected and returned three
+times. In the 2D dashboard, five virtual destinations appeared and
+disappeared together. All five received 5,000 packets each.
+
+## Historical CoreMIDI Thru measurements
 
 The original hardware runs used a standalone OCaml sender and a passive
 CoreMIDI recorder. The integrated analyzer reproduced the full-minute
