@@ -67,10 +67,67 @@ ports. They cannot detect a pause common to both streams. The monitor
 allows 150 ms for trailing replies and buffers up to 500,000 relevant
 events per port. A failed baseline prevents CC transmission.
 
-## Callback relay on hardware
+## Eio relay on hardware
 
-The results below predate the Eio migration. Repeat the same tests on
-hardware before drawing conclusions about the current scheduler.
+On 27 December 2026 the two-domain dashboard ran with CoreMIDI
+notifications. The monitor compared Launchpad Pro MK3 input timestamps
+with the return from Midihub USB A. All five downstream routes were
+enabled. No measurement here includes instrument or audio latency.
+
+### Passive Clock runs
+
+Each row covers 60 seconds after a two-second baseline. The table shows
+three consecutive steady runs per tempo. A further minute at 120.30 BPM
+and a transition minute averaging 127.61 BPM were excluded from the
+180 BPM series. All numbers after Clock are milliseconds.
+
+| BPM | Clock pairs | p50 | p95 | p99 | Max | Jitter p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 120.30 | 2888 | 0.7129 | 0.7832 | 0.8277 | 4.0365 | 0.1003 |
+| 120.30 | 2887 | 0.7170 | 0.7981 | 0.8605 | 4.3469 | 0.1124 |
+| 120.30 | 2887 | 0.7254 | 0.8157 | 0.8885 | 6.3537 | 0.1305 |
+| 180.45 | 4331 | 0.7308 | 0.8250 | 0.9252 | 2.5030 | 0.1364 |
+| 180.45 | 4331 | 0.7175 | 0.7955 | 0.8729 | 4.8460 | 0.1107 |
+| 180.45 | 4331 | 0.7222 | 0.8204 | 0.9427 | 3.6116 | 0.1355 |
+
+Every input pulse had a matching return in all six windows. At 180 BPM
+the earlier event-driven build accepted two of three minutes. The small
+sample and differences between runs limit conclusions about scheduling.
+
+### CC load and scene changes
+
+The editor reported no mappings. Oracle passed all 128 values of CC 119
+on channel 16 unchanged. Receiver settings were confirmed separately.
+The first two 60-second attempts captured one and zero requests. The
+second failed the requested PC response check. Both returned every Clock
+and CC message. Extending the window gave the operator time to alternate
+the two scenes 40 times. The recorded command sends real MIDI traffic.
+
+```fish
+make stress SEND=1 BASELINE=12 DURATION=120 RATE=500 RESPONSE_CHANNEL=8
+```
+
+At 180.45 BPM all 8,662 Clock pulses and 59,473 CC messages returned in
+order (495.6 CC/s). The monitor paired 40 requests on channel 16 with
+40 replies on channel 8 by position. It did not verify program numbers.
+
+Latency and added Clock jitter in milliseconds. Scene and tail windows
+are subsets of the loaded interval. The earlier test lasted 60 seconds.
+
+| Window | Pairs | p50 | p95 | p99 | Max | Jitter p95 | Jitter p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 867 | 0.7334 | 0.8416 | 1.0503 | 2.6765 | 0.1496 | 0.5468 |
+| Full run | 8662 | 0.6628 | 0.8295 | 0.9418 | 3.6386 | 0.3136 | 0.5255 |
+| During scenes | 2101 | 0.6579 | 0.8151 | 0.9418 | 3.3191 | 0.3183 | 0.6134 |
+| After scenes | 5373 | 0.6677 | 0.8385 | 0.9397 | 3.6386 | 0.3129 | 0.4847 |
+| PC response | 40 | 1.1642 | 1.6307 | 2.7247 | 2.7247 | — | — |
+
+Clock p99 differed by 0.0021 ms between the scene and tail windows.
+Both windows included CC traffic. The higher p95 jitter under load
+relative to the brief baseline merits repeat runs before attributing
+the difference to one mechanism.
+
+## Callback relay before Eio
 
 On 26 December 2026 the Launchpad Pro MK3 sent Clock to Midihub USB A
 through the OCaml relay. The monitor measured the return to the Mac with

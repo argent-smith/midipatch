@@ -18,7 +18,7 @@ build:
 doc:
 	$(DUNE) build @doc @doc-private
 	@mkdir -p _build/reference
-	@cp -Rf _build/default/_doc/_html/*@* _build/default/_doc/_html/odoc.support _build/reference/
+	@cp -Rf _build/default/_doc/_html/*@* _build/default/_doc/_html/odoc.support _build/default/_doc/_html/midipatch _build/reference/
 	@opam exec --switch=. -- ocaml docs/site.ml
 	@printf '%s\n' '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=reference/index.html"><a href="reference/index.html">midipatch</a>' > "$(DOC_INDEX)"
 	@echo "Documentation: $(DOC_INDEX)"

@@ -39,3 +39,7 @@
 (library
  (name midipatch_docs)
  (modules site))
+
+(documentation
+ (package midipatch)
+ (mld_files architecture))

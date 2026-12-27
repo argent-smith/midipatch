@@ -121,6 +121,9 @@ let section (dir, name, summary) =
     generated
 
 let () =
-  let body = List.map section sections |> String.concat "\n" in
+  let guide =
+    link "midipatch/architecture.html" "Routing, concurrency and library choices"
+  in
+  let body = String.concat "\n" (guide :: List.map section sections) in
   write (site / "index.tmp") (page "midipatch" body);
   Sys.rename (site / "index.tmp") (site / "index.html")

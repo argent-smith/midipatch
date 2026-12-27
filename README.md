@@ -39,6 +39,11 @@ make doc-open
 index at `_build/midipatch.html`. Use `make doc-open` on its own to
 rebuild and open that index with the macOS default browser.
 
+Read the [architecture guide](docs/architecture.md) for Mermaid diagrams,
+source excerpts, failure scenarios and measurement boundaries. The shorter
+[odoc chapter](docs/architecture.mld) is available at the top of the local
+HTML reference.
+
 Start with `Patch_domain.Plan` for graph validation, `Midipatch.Router`
 for connection ownership and `Core_midi.Relay` for packet forwarding.
 Each module has an API page and links to the annotated source files.

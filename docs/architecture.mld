@@ -1,0 +1,257 @@
+{0 Routing, concurrency and library choices}
+
+{1 Follow a packet}
+
+In the default relay, CoreMIDI invokes [Relay.receive] on a native thread.
+The callback reads the published source map once, finds the feed by endpoint
+reference and passes the borrowed packet list to [Relay.forward]. The latter
+calls [MIDISend] once per destination in list order. It sends the original
+packets before copying payloads for optional activity monitoring. The list
+pointer stays within the callback.
+
+These are synchronous calls from the callback's perspective. A slow call can
+delay later destinations. A successful return does not measure physical
+delivery, preset loading or audio latency. A nonzero status records an error
+and the loop continues. The relay has one pending error slot, so multiple
+failures can collapse into the latest one. There is no Eio queue, sleep or
+per-packet fiber in this path. The legacy [--system-thru] mode delegates
+delivery to a native Thru connection.
+
+[Relay.connect] appends a destination. New pairs come from [Reconcile.diff]
+in route comparator order. Existing subscriptions retain their positions.
+Configuration order is used for reporting and does not guarantee send order.
+
+{1 From a device notification to a routing decision}
+
+{2 What produces a router event?}
+
+A note, a Clock pulse or a program change travels along the packet path
+described above. A [Router.event] tells the control loop when to reconsider
+connections or stop. For example, sending a program change to select a
+scene does not itself ask the router to reload its configuration.
+
+{v
+  Packet path                         Control path
+
+  CoreMIDI read callback              Keys or signals --> stop / reload flags
+            |                                                    |
+            v                         Eio timer (100 ms)         |
+  read one feed snapshot                         |               |
+            |                                    v               v
+            v                              App.next_event <------+
+  send to each destination                       |
+            |                                    | if neither flag is set
+            v                                    v
+  optional activity counters                Midi.changed
+                                                 |
+                                      pump run loop, consume flag
+                                                 |
+                                         true -> Router.Changed
+v}
+
+[App.next_event] produces the value returned by [wait ()]. An Eio timer
+resumes the waiting fiber. Setting a flag does not wake it immediately.
+The fiber checks these conditions in priority order on each wake-up.
+
++ [Stop] follows a quit request, SIGINT or SIGTERM. The router releases
+  its handles and exits.
++ [Reload candidate] follows the reload key, console command or SIGHUP.
+  [candidate] contains the result of reading and validating the file.
++ [Changed] follows a positive topology check. The router keeps the
+  accepted configuration and resolves its names against current ports.
++ [Idle] follows ten quiet ticks. The router retries a failed update or
+  resumes waiting if healthy. Before the tenth tick it simply sleeps again.
+
+These four cases are ordinary OCaml variant constructors. Eio handles the
+effects needed to suspend the fiber inside [wait]. The router can therefore
+consume the same values from a scripted test without a timer or MIDI client.
+
+{2 How Midi.changed consumes notifications}
+
+In [bin/app.ml], [Midi] is an alias for [Core_midi.Client].
+[Midi.changed client] calls [client.changed ()] and returns a [bool].
+[Router.Changed] is a constant constructor with no arguments. Evaluating it
+performs no I/O. The branch connecting the two in [App.next_event] is
+[else if Midi.changed client then Router.Changed].
+
+[Session.notifications] creates two closures over one private atomic
+boolean. This flag belongs to the watcher. The [pending] flag in
+[App.controls] is a separate cell used for reload requests.
+
+{v
+  Session.notifications                         App.controls
+
+  notify  -- Atomic.set true --> pending        r / SIGHUP --> pending
+                                    |                              |
+  changed <-- exchange false -------+           next_event <-------+
+                topology flag                     reload flag
+v}
+
+The watcher registers [notify] with CoreMIDI. On the client creation
+thread, [changed] runs the following two steps.
+
+{[
+let changed () =
+  pump ();
+  Atomic.exchange pending false
+]}
+
+[pump] calls [CFRunLoopRunInMode] in the default mode with a zero timeout.
+It gives ready callbacks a chance to run without waiting for a future
+notification. Each relevant callback sets the flag to [true]. The exchange
+returns the previous value and clears the flag in one atomic operation.
+
+{v
+  Before exchange     Return value     Immediately after
+  false               false            false
+  true                true             false
+v}
+
+This is event coalescing. Three notifications before one exchange can
+produce a single [Changed]. A notification recorded after the exchange
+remains pending for the next check. The flag carries no endpoint ID or
+change count. The subsequent snapshot determines what is actually online.
+
+{2 Example: unplugging a destination}
+
+The diagram shows one possible delivery sequence. The callback can also
+have set the topology flag during an earlier run-loop pump.
+
+{v
+  Router           App.next_event     Client.changed       Native run loop
+    |                    |                   |                    |
+    |-- wait () -------->|                   |                    |
+    |                    | sleep 100 ms      |        port removed |
+    |                    |-- changed ------->|                    |
+    |                    |                   |-- pump () -------->|
+    |                    |                   |   notify sets true |
+    |                    |                   |<-------------------|
+    |                    |                   | exchange with false|
+    |                    |<-- true ----------|                    |
+    |<-- Changed --------|                   |                    |
+    |                                                             |
+    |  next_plan -> Some current                                  |
+    |  snapshot -> resolve names -> check cycles -> compute delta  |
+    |  apply delta -> report changed availability -> wait again    |
+v}
+
+If the source still exists and the destination has disappeared, resolution
+yields [Missing_destination]. The router removes the obsolete pair and
+keeps other destinations on that source subscribed. The named edge remains
+in the plan, so a later notification can restore it with a new endpoint
+reference. If the snapshot itself fails, the router preserves the previous
+connections and retries. A notification alone never disconnects a route.
+
+{1 Follow a reload}
+
++ [App.controls] turns SIGHUP or the reload key into a pending flag. Repeated
+  requests coalesce. SIGINT, SIGTERM and quit set a separate stop flag.
++ [App.next_event] sleeps for 100 ms using the injected monotonic Eio clock.
+  It checks stop, reload and topology changes in that order. [Client.changed]
+  pumps the Core Foundation run loop on the client thread and consumes the
+  notification flag. No full port scan is needed on a healthy idle tick.
++ [Router.serve] receives a synchronous [wait] function. The implementation
+  can suspend its caller through Eio, while tests can pop scripted events.
+  Ten quiet ticks produce [Idle], which retries a failed reconciliation.
+  This is a nominal cadence, with no hard scheduling deadline.
++ [Router.prepare] queries a complete port snapshot, checks the union of live
+  and proposed edges for cycles and computes a pure delta. A failed query
+  leaves the live routes intact. An invalid reload warns and refreshes the
+  previously accepted plan.
++ [Router.apply] opens additions first and releases obsolete handles second.
+  On acquisition failure it rolls back only the new batch. Failed releases
+  remain owned for retry. The callback sees an immutable map per read.
+  Each route edit publishes individually, so a callback can see an intermediate
+  map during a multi-route reload.
+
+{1 Domains and resource lifetime}
+
+[Main.launch] runs the job inside [Eio_main.run]. In the default interactive
+mode, [Eio.Domain_manager.run] moves client creation, control and rendering
+together onto a managed domain. Foreign MIDI threads enter OCaml on domain
+zero. In [--single-domain] mode the application uses the initial domain.
+[--plain] skips the dashboard and activity counters.
+
+[Dashboard.start] keeps routing in the calling fiber. Two daemon fibers wait
+for keyboard input and sample the display every 100 ms respectively.
+The keyboard waits on readiness before reading. The timer suspends its own
+fiber. Synchronous configuration reads, rendering and native calls can still
+occupy the domain. The two UI fibers stop when routing ends. Switch release
+restores the terminal and the outer switch restores signal handlers.
+[Router.serve] and [Session.scoped] also use finalizers for exception and
+cancellation paths. The current design still services native notifications
+periodically. A fully event-driven bridge would need to preserve the creating
+thread's run-loop requirements.
+
+{1 Choosing a library}
+
+The application opens [Base] for ordinary OCaml code. It uses [Stdio] for
+text output. Neither [Core] nor [Async] is a project dependency. The name
+[Core_midi] refers to the local macOS adapter. Eio supplies execution and
+cancellation independently of the choice of collections and error types.
+
+{2 Choose by the operation}
+
+- Use Base collections with labeled arguments for transformations. The route
+  map uses [Comparator.Make] and [Map.M(Route).t] so lookups and deltas share
+  a single ordering. Source and destination IDs have distinct abstract types.
+- Use [Or_error] when expected failures need diagnostics. [Endpoint.find]
+  returns [Ok None] for an offline port and an error for an ambiguous name.
+  [Route.availability] uses [Result.combine] to turn two absent endpoints
+  into [Missing_both], which is a valid display state.
+- Use [Stdio.printf] and [Stdio.eprintf] for CLI output. [Printf.sprintf]
+  builds a string in memory. The interactive dashboard renders Notty images.
+  Stdio calls are ordinary synchronous output operations.
+- Use explicit [Stdlib] paths for runtime or representation details such as
+  [Stdlib.Sys.signal], [Stdlib.Domain.is_main_domain] and
+  [Stdlib.String.get_int64_ne]. [Atomic] is the OCaml runtime primitive for
+  exchanging snapshots and flags. [Unix] supplies terminal and descriptor
+  operations. The standalone documentation generator uses the standard
+  library so the OCaml interpreter can run it directly.
+- Keep a clear local convention when both APIs fit. [Stdlib.Fun.protect]
+  brackets a thunk in the router and session. [Base.Exn.protect] brackets a
+  Core Foundation reference in [Bindings.with_cf]. Both ensure cleanup.
+  A different spelling alone is not a reason to rewrite working code.
+
+{2 Choose by the dependency between steps}
+
+[Config.parse] uses [Or_error.Monad_infix]. Bind [>>=] continues only after
+success. Map [>>|] transforms a successful value without introducing another
+failure layer. For independent lookups, [Plan.resolve] uses this expression.
+
+{[
+Or_error.map2
+  (Endpoint.find src e.source)
+  (Endpoint.find dst e.destination)
+  ~f:(fun s d -> e, Route.availability s d)
+]}
+
+Both arguments are evaluated. If both are ambiguous, [map2] keeps both
+diagnostics. [Or_error.combine_errors] collects failures across the graph.
+This is applicative validation. It does not create parallel work or specify
+an evaluation order for effects. For ordered acquisitions, [List.fold_result]
+stops on the first failure and retains the rollback information.
+
+[Base.Result.t] and [Stdlib.result] are the same type. A value of type
+['a Or_error.t] is a result with an [Error.t] error payload. [Router.apply]
+uses [Result.map_error] to record partial ownership and [Stdlib.Result.fold]
+to select commit or rollback. The latter provides labeled [~ok] and [~error]
+handlers in the installed switch. No data conversion is involved.
+Pattern matching remains useful for domain events with distinct behavior.
+
+{2 Choose by the generated contract}
+
+[ppx_jane] supplies comparison, equality, S-expression and enumeration
+derivers. [Plan.equal_routes] suppresses redundant reports. The benchmark
+traverses [all_of_backend]. The dashboard compares dimensions with
+the [equal] PPX extension for [int * int]. [ppx_yojson_conv] generates the raw JSON decoder.
+[Config.decode_devices] retains explicit duplicate-key and name validation.
+These transformations happen at compile time. Scheduling belongs to Eio.
+
+{2 Check the choice before changing it}
+
+Read the target's [dune] stanza and the local [open] declarations first.
+Use editor navigation or the installed interfaces under [_opam/lib/base]
+and [_opam/lib/ocaml] to check labels, types, error behavior and availability.
+Choose the smallest existing dependency that expresses the required behavior.
+Use the hardware measurements to evaluate performance claims separately.
