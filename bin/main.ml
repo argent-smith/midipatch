@@ -58,11 +58,22 @@ let execute f file ~sleep =
 
 (** Lift a plan-consuming operation into a command with the common configuration
     argument. *)
-let configured name doc f = command name doc Term.(const (execute f) $ config)
+let configured name doc f =
+  let open Term.Syntax in
+  command
+    name
+    doc
+    (let+ file = config in
+     execute f file)
 
 (** Choose the execution mode before creating the watcher. Keep client creation and
     notification delivery on the same thread. *)
-let start plain thru single_domain file =
+let start =
+  let open Term.Syntax in
+  let+ file = config
+  and+ plain = plain
+  and+ thru = thru
+  and+ single_domain = single_domain in
   let interactive = (not (plain || thru)) && Dashboard.available () in
   let mode = if interactive && not single_domain then Separate else Main in
   mode, execute (App.start ~plain:(not interactive) ~thru) file
@@ -91,7 +102,7 @@ let main =
         (Cmd.info
            "start"
            ~doc:"Start routing. Send SIGHUP to reload or SIGINT or SIGTERM to stop.")
-        Term.(const start $ plain $ thru $ single_domain $ config)
+        start
     ]
   in
   Cmd.group (Cmd.info "midipatch" ~doc:"CoreMIDI routing") commands

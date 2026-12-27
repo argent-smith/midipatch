@@ -129,9 +129,19 @@ let measure ~sleep monitor ~duration ~rate ~response_channel sender =
   sleep 0.15;
   inspect monitor ~start ~stop ~sent ~response_channel
 
+(* Keep the three integer settings distinct across the parse/run boundary. *)
+type options =
+  { file : string
+  ; baseline : int
+  ; duration : int
+  ; rate : int
+  ; send : bool
+  ; response_channel : int option
+  }
+
 (* Validate the path and the passive baseline before opening a sender. Leave the
    output port unopened unless the operator requested transmission. *)
-let run file baseline duration rate send response_channel ~sleep =
+let run { file; baseline; duration; rate; send; response_channel } ~sleep =
   let open Or_error.Monad_infix in
   (if Option.exists response_channel ~f:(fun n -> n < 1 || n > 16)
    then Or_error.error_string "response-channel: 1–16"
@@ -151,31 +161,37 @@ let run file baseline duration rate send response_channel ~sleep =
     (if send then Or_error.map (Traffic.sender monitor) ~f:Option.some else Ok None)
     >>= measure ~sleep monitor ~duration ~rate ~response_channel)
 
+let integer name default doc =
+  Arg.(value & opt int default & info [ name ] ~docv:"N" ~doc)
+
+let baseline = integer "baseline" 12 "Baseline seconds (1–60)."
+let duration = integer "duration" 60 "Measurement seconds (1–300)."
+let rate = integer "rate" 500 "Target CC messages per second (1–1000)."
+
+let response_channel =
+  Arg.(
+    value
+    & opt (some int) None
+    & info
+        [ "response-channel" ]
+        ~docv:"CH"
+        ~doc:
+          "Expect one returning PC on CH (1–16) per channel 16 PC and report its latency.")
+
+let send =
+  Arg.(
+    value
+    & flag
+    & info
+        [ "send" ]
+        ~doc:"Send real CC 119 on channel 16 to the hub. Check downstream devices first.")
+
 let term config =
-  let integer name default doc =
-    Arg.(value & opt int default & info [ name ] ~docv:"N" ~doc)
-  in
-  let baseline = integer "baseline" 12 "Baseline seconds (1–60)." in
-  let duration = integer "duration" 60 "Measurement seconds (1–300)." in
-  let rate = integer "rate" 500 "Target CC messages per second (1–1000)." in
-  let response_channel =
-    Arg.(
-      value
-      & opt (some int) None
-      & info
-          [ "response-channel" ]
-          ~docv:"CH"
-          ~doc:
-            "Expect one returning PC on CH (1–16) per channel 16 PC and report its \
-             latency.")
-  in
-  let send =
-    Arg.(
-      value
-      & flag
-      & info
-          [ "send" ]
-          ~doc:
-            "Send real CC 119 on channel 16 to the hub. Check downstream devices first.")
-  in
-  Term.(const run $ config $ baseline $ duration $ rate $ send $ response_channel)
+  let open Term.Syntax in
+  let+ file = config
+  and+ baseline = baseline
+  and+ duration = duration
+  and+ rate = rate
+  and+ send = send
+  and+ response_channel = response_channel in
+  run { file; baseline; duration; rate; send; response_channel }

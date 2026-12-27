@@ -638,6 +638,45 @@ device keys, blank names and references before graph validation.
 The compiler generates these helpers. The scheduler has no role in
 choosing comparators or accumulating validation errors.
 
+### Building a deferred command
+
+[Main](../bin/main.ml) and [Stress_test](../bin/stress_test.ml) use
+Cmdliner 1.3 or later. A value of type `int Term.t` describes how to
+obtain an integer from the command line. The integer becomes available
+to the body of the binding when Cmdliner evaluates the term.
+
+```ocaml
+let term config =
+  let open Term.Syntax in
+  let+ file = config
+  and+ baseline = baseline
+  and+ duration = duration
+  and+ rate = rate
+  and+ send = send
+  and+ response_channel = response_channel in
+  run { file; baseline; duration; rate; send; response_channel }
+```
+
+In `and+ rate = rate`, the right-hand side refers to the outer
+`int Term.t`. The left-hand name binds the parsed `int` in the body.
+The named record keeps the rate in messages per second separate from
+the two durations in seconds. The final expression still needs a
+`~sleep` argument. Only the successful command evaluation path supplies
+it inside Eio. Help and parse errors therefore need no MIDI session.
+
+For two inputs, `let+ x = a and+ y = b in f x y` corresponds to
+`Term.map (fun (x, y) -> f x y) (Term.product a b)`. OCaml supplies the
+binding syntax. Cmdliner supplies the two operators. Independent terms
+describe a fixed set of arguments. The operators schedule no fibers.
+
+Jane Street's `let%map_open` expresses a similar composition through
+`ppx_let`. It uses `Let_syntax.map` and `Let_syntax.both` and opens
+`Let_syntax.Open_on_rhs` locally for each right-hand side. With Jane
+Street Command that makes parameter constructors such as `flag`
+available there. Cmdliner's `Term.Syntax` only brings the binding
+operators into scope. Argument declarations still use `Arg`.
+The application uses Cmdliner throughout.
+
 ## Measurement boundaries
 
 `benchmark` creates virtual endpoints, warms each backend with probe zero
