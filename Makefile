@@ -5,13 +5,26 @@ BASELINE ?= 12
 DURATION ?= 60
 RATE ?= 500
 SEND ?= 0
+DOC_INDEX := _build/midipatch.html
+DOC_OPEN ?= open
 DUNE := opam exec --switch=. -- dune
 MIDIPATCH := $(DUNE) exec --display=quiet midipatch --
 
-.PHONY: build test clean watch devices check routes run start benchmark stress help targets
+.PHONY: build doc doc-open test clean watch devices check routes run start benchmark stress help targets
 
 build:
 	$(DUNE) build
+
+doc:
+	$(DUNE) build @doc @doc-private
+	@mkdir -p _build/reference
+	@cp -Rf _build/default/_doc/_html/*@* _build/default/_doc/_html/odoc.support _build/reference/
+	@opam exec --switch=. -- ocaml docs/site.ml
+	@printf '%s\n' '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=reference/index.html"><a href="reference/index.html">midipatch</a>' > "$(DOC_INDEX)"
+	@echo "Documentation: $(DOC_INDEX)"
+
+doc-open: doc
+	$(DOC_OPEN) "$(DOC_INDEX)"
 
 test:
 	$(DUNE) runtest --force
@@ -47,6 +60,8 @@ targets:
 	  'make           List Make targets' \
 	  'make help      Show midipatch CLI help' \
 	  'make build     Build the project' \
+	  'make doc       Generate the local HTML reference' \
+	  'make doc-open  Build and open the reference in your browser' \
 	  'make test      Run all tests, including cached tests' \
 	  'make clean     Remove Dune build artifacts' \
 	  'make watch     Rebuild on changes' \

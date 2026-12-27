@@ -1,3 +1,6 @@
+(** Share display state between cooperative input, rendering and routing fibers on
+    one domain. *)
+
 open Base
 open Dashboard_model
 module Midi = Core_midi.Client
@@ -32,12 +35,16 @@ type action =
   | Scroll of int
   | Ignore
 
+(* A colon enters command mode. Outside it, printable keys dispatch immediately.
+   Bound the editable command to 40 ASCII characters. *)
 let character mode s =
   match mode with
   | None when String.equal s ":" -> Edit (Some "")
   | None -> Execute s
   | Some input -> Edit (Some (String.prefix (input ^ s) 40))
 
+(* Handle Ctrl+C even in command mode because the terminal can deliver it as a key
+   rather than a process signal. *)
 let decode command ((key, mods) : Notty.Unescape.key) =
   match key, command with
   | `ASCII ('C' | 'c'), _ when List.mem mods `Ctrl ~equal:Poly.equal -> Execute "quit"
@@ -60,6 +67,9 @@ let handle t ui execute = function
     t.offset <- Int.max 0 (Int.min (t.offset + delta) last)
   | Ignore -> ()
 
+(* Wait for readability through Eio before reading bytes. Keep the decoder across
+   reads for split key sequences and redraw once per batch. End of input requests an
+   orderly shutdown. *)
 let keys t ui ~quit ~reload =
   let decoder = Notty.Unescape.create () in
   let buffer = Bytes.create 256 in
@@ -92,6 +102,8 @@ let keys t ui ~quit ~reload =
 let refresh t monitor =
   Stdlib.Result.fold (Midi.drain monitor) ~ok:(sample t) ~error:(warn t)
 
+(* Drain every 100 ms. Compare history by value and the immutable log by identity so
+   an idle terminal need only redraw on resize or changed content. *)
 let rec tick ~sleep t ui monitor last_log size =
   sleep 0.1;
   let previous = t.history in
@@ -105,6 +117,8 @@ let rec tick ~sleep t ui monitor last_log size =
   if not unchanged then draw t ui;
   tick ~sleep t ui monitor t.log next
 
+(* The routing fiber determines session lifetime. Its two daemon siblings are
+   cancelled before the switch releases the terminal. *)
 let start monitor ~sleep ~quit ~reload run =
   Eio.Switch.run (fun sw ->
     let t = create () in

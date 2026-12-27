@@ -1,3 +1,6 @@
+(** Interpret capture buffers after recording so that sorting and pairing stay off
+    the MIDI receive path. *)
+
 open Base
 
 type event =
@@ -27,6 +30,8 @@ let validate ~baseline ~duration ~rate =
     ; bound "rate" rate 1000
     ]
 
+(* Count root edges rather than distinct root names. A single controller with two
+   outgoing routes still leaves the intended hub ambiguous. *)
 let route plan =
   let edges = Plan.edges plan in
   let targets =
@@ -36,6 +41,8 @@ let route plan =
   | [ edge ] -> Ok edge
   | _ -> Or_error.error_string "Для теста нужен один маршрут от контроллера к хабу"
 
+(* The status byte selects control change on channel 16. The repeated seven-bit value
+   doubles as an order check. *)
 let message i = Printf.sprintf "\191\119%c" (Char.of_int_exn (i % 128))
 
 (* CoreMIDI packets can contain multiple messages with interleaved realtime bytes. *)
@@ -72,6 +79,8 @@ let programs ~channel samples =
     | { at; event = Program ch } when ch = channel -> Some at
     | _ -> None)
 
+(* The capture keeps the PC channel but discards the program number. One response per
+   request, in order, is a prerequisite for interpreting this distribution. *)
 let responses requests replies =
   if List.length requests <> List.length replies
   then
@@ -85,6 +94,8 @@ let responses requests replies =
     then Or_error.error_string "Ответ PC до запроса"
     else Statistics.summarize delays)
 
+(* Verify length independently of the modulo counter. A missing complete cycle would
+   otherwise be invisible in the remaining values. *)
 let check_controls ~sent samples =
   let values =
     List.filter_map samples ~f:(function
@@ -98,6 +109,8 @@ let check_controls ~sent samples =
   then Or_error.error_string "Нарушена последовательность CC"
   else Ok ()
 
+(* Preserve capture order. Sorting could hide a reversal or an ambiguous pair of
+   identical timestamps. *)
 let check_order label times =
   let rec loop index = function
     | a :: (b :: _ as rest) ->
@@ -123,6 +136,9 @@ let check_delays ~half delays =
       d
       half
 
+(* Use the first and last input pulse to estimate the period without assuming a fixed
+   tempo. The return window extends by half a period on either side to include
+   delayed boundary pulses. *)
 let analyze ~start ~stop input output =
   let src = List.filter input ~f:(fun t -> Float.(t >= start && t < stop)) in
   let pulses = List.length src in
@@ -147,6 +163,8 @@ let analyze ~start ~stop input output =
       >>= fun () ->
       check_delays ~half delays
       >>= fun () ->
+      (* Subtracting successive delays cancels timing variation already present at
+         the controller. Take the magnitude before computing percentiles. *)
       let changes =
         List.map2_exn (List.tl_exn delays) (List.drop_last_exn delays) ~f:(fun a b ->
           Float.abs (a -. b))

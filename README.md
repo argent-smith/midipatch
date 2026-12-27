@@ -24,6 +24,28 @@ Use `make build` to compile the project. Make uses the local switch even in
 a fresh shell. Run `make clean` to remove build artifacts while keeping the
 switch and your configuration.
 
+## Source documentation
+
+Install the documentation tools once in the local switch. The following
+commands work from the project root.
+
+```fish
+opam install . --switch=. --deps-only --with-doc --with-test
+make doc
+make doc-open
+```
+
+`make doc` builds the public and private odoc pages and writes a local
+index at `_build/midipatch.html`. Use `make doc-open` on its own to
+rebuild and open that index with the macOS default browser.
+
+Start with `Patch_domain.Plan` for graph validation, `Midipatch.Router`
+for connection ownership and `Core_midi.Relay` for packet forwarding.
+Each module has an API page and links to the annotated source files.
+The CLI and test pages use private documentation libraries built from
+the same sources. Generating them does not start the router or run tests.
+The complete offline site lives in `_build/reference/`.
+
 ## Develop in VS Code
 
 Install the [OCaml Platform extension](https://ocaml.org/docs/set-up-editor)

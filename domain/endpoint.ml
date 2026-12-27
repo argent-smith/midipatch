@@ -1,3 +1,5 @@
+(** Separate source and destination types at the boundary with integer handles. *)
+
 open Base
 
 module type Id = sig
@@ -7,6 +9,8 @@ module type Id = sig
   val to_int : t -> int
 end
 
+(* Each application hides the integer representation behind a fresh abstract type.
+   This prevents accidentally reversing an endpoint pair. *)
 module Id () : Id = struct
   type t = int [@@deriving compare, equal, sexp_of]
 
@@ -19,6 +23,8 @@ module Destination = Id ()
 
 type 'a index = 'a list Map.M(String).t
 
+(* Preserve collisions until lookup. Unrelated duplicate names should not prevent a
+   plan from resolving. *)
 let index ports = Map.of_alist_multi (module String) ports
 
 let find index name =

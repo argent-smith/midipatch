@@ -1,3 +1,5 @@
+(** Validate the named graph before resolving a particular snapshot. *)
+
 open Base
 open Or_error.Monad_infix
 
@@ -10,6 +12,8 @@ type edge =
 type t = edge list
 type routes = (edge * Route.availability) list [@@deriving equal, sexp_of]
 
+(* The current path detects back edges. The shared seen set records completed
+   vertices so convergent paths in a fan-out graph remain legal. *)
 let acyclic edges =
   let graph =
     Map.of_alist_multi
@@ -31,6 +35,8 @@ let acyclic edges =
   let empty = Set.empty (module String) in
   List.fold_result (Map.keys graph) ~init:empty ~f:(visit empty) >>| fun _ -> ()
 
+(* Repeated pairs are checked after aliases have been expanded. Keep the input list
+   intact for reporting in configuration order. *)
 let create edges =
   if List.is_empty edges
   then Or_error.error_string "Нет маршрутов"
@@ -40,6 +46,8 @@ let create edges =
 
 let edges = Fn.id
 
+(* Index each side once per snapshot. Independent lookups retain diagnostics for both
+   ends of a broken route. *)
 let resolve plan ~sources ~destinations =
   let src = Endpoint.index sources
   and dst = Endpoint.index destinations in

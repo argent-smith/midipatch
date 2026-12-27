@@ -1,6 +1,11 @@
+(** Translate the JSON schema into a validated graph without consulting the operating
+    system. *)
+
 open Base
 open Or_error.Monad_infix
 
+(* Keep the devices object as JSON until its keys have been checked for duplicates. A
+   map decoder could silently discard one binding. *)
 module Raw = struct
   open Ppx_yojson_conv_lib.Yojson_conv.Primitives
 
@@ -21,6 +26,8 @@ module Raw = struct
   [@@deriving of_yojson]
 end
 
+(* Whitespace-only aliases and names are invalid. Keep the original spelling of valid
+   names for exact endpoint matching. *)
 let decode_devices = function
   | `Assoc pairs ->
     List.map pairs ~f:(function
@@ -45,6 +52,8 @@ let decode json =
     in
     Or_error.errorf "Ошибка схемы JSON. %s" detail
 
+(* Both ends of each edge can fail independently. Collect lookup errors across the
+   entire fan-out before checking the graph for cycles. *)
 let parse json =
   decode json
   >>= fun config ->

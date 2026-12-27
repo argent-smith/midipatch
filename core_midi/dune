@@ -8,4 +8,6 @@
 (rule
  (target architecture.ml)
  (action
-  (write-file %{target} "let name = \"%{ocaml-config:architecture}\"")))
+  (write-file
+   %{target}
+   "(** Target architecture used to select the native MIDI packet stride. *)\n\n(** Compiler target. On [arm64] each packet starts on a four-byte boundary. *)\nlet name = \"%{ocaml-config:architecture}\"")))

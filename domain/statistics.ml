@@ -1,3 +1,5 @@
+(** Summarize a completed measurement window outside the MIDI callback. *)
+
 open Base
 
 type t =
@@ -8,6 +10,9 @@ type t =
   }
 [@@deriving sexp_of, equal]
 
+(* Sort once for all ranks. For positive sample counts, integer division of (p * n -
+   1) by 100 gives the zero-based nearest-rank index, including when p * n is an
+   exact multiple of 100. *)
 let summarize samples =
   let values = List.sort samples ~compare:Float.compare |> List.to_array in
   let n = Array.length values in

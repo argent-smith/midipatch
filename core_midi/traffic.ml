@@ -1,3 +1,6 @@
+(** Capture events from two input ports without adding a forwarding path. Output
+    allocation is a separate, explicit operation. *)
+
 open Base
 open Patch_domain
 open Ctypes
@@ -18,6 +21,8 @@ let find ports name =
   >>= fun endpoint ->
   Or_error.of_option endpoint ~error:(Error.createf "Нет порта %s" name)
 
+(* Convert native packet ticks and local clock reads with the same scale. Subtract
+   the origin in integer ticks before converting to floating point. *)
 let timebase () =
   let info = Foreign.foreign "mach_timebase_info" (ptr uint32_t @-> returning int) in
   let absolute = Foreign.foreign "mach_absolute_time" (void @-> returning uint64_t) in
@@ -30,6 +35,10 @@ let timebase () =
   ms, fun () -> ms (Unsigned.UInt64.to_int64 (absolute ()))
 
 (* MIDIPacketList is packed. Copy the header before reading unaligned timestamps. *)
+
+(* Keep each stream in reverse order for inexpensive appends. Preserve order within a
+   packet on reversal. Store errors for the reader instead of raising across the
+   callback boundary. *)
 let receive ms samples failure packets _ _ =
   try
     Packet.iter packets ~f:(fun ticks payload ->
@@ -44,6 +53,8 @@ let receive ms samples failure packets _ _ =
   with
   | exn -> Atomic.set failure (Some (Error.of_exn exn))
 
+(* Both observations are sources from the perspective of the monitor. Resolve the hub
+   as a destination only if transmission is requested. *)
 let with_monitor (edge : Plan.edge) f =
   Session.with_session (fun ({ api = (module B); client; retain; _ } as session) ->
     let open Or_error.Monad_infix in
@@ -70,6 +81,8 @@ let with_monitor (edge : Plan.edge) f =
     in
     f { session; edge; time; capture })
 
+(* Prepare all 128 payloads once per output port. A zero packet timestamp requests
+   immediate delivery. Keep the buffers alive in the returned closure. *)
 let sender { session = { api = (module B); client; _ }; edge; _ } =
   let open Or_error.Monad_infix in
   find (B.destinations ()) edge.destination

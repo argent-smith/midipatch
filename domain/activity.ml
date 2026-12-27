@@ -1,3 +1,5 @@
+(** Packet-local MIDI parser for bounded dashboard summaries. *)
+
 open Base
 
 type event =
@@ -18,8 +20,14 @@ type t =
 [@@deriving equal]
 
 let empty = { notes = 0; controls = 0; programs = 0; clocks = 0; other = 0; recent = [] }
+
+(* The display consumes frames newest first. Bound memory even if a slow terminal
+   falls behind a burst of program changes. *)
 let record t event = { t with recent = event :: List.take t.recent 15 }
 
+(* Status is the most recent channel status byte. Pending means that one data byte of
+   a two-byte message has arrived. Real-time messages preserve both values, while
+   system common and SysEx boundaries clear them. *)
 let add initial data =
   let rec loop i status pending t =
     if i = String.length data

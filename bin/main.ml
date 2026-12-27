@@ -1,23 +1,35 @@
+(** Parse commands before starting Eio so help and syntax errors do not acquire MIDI
+    resources. *)
+
 open Base
 open Patch_domain
 open Cmdliner
 
+(** Share the same configuration path option between validation, routing and
+    measurement. *)
 let config =
   Arg.(
     value
     & opt string "config/routes.json"
     & info [ "c"; "config" ] ~docv:"FILE" ~doc:"Path to the JSON configuration file.")
 
+(** [Main] runs the job on the initial domain. [Separate] moves the entire
+    interactive session to a managed domain. *)
 type execution =
-  | Main
-  | Separate
+  | Main (** Run on the initial Eio domain. *)
+  | Separate (** Create a managed domain for the interactive session. *)
 
+(** Pair ordinary commands with their default execution policy without running them
+    during argument parsing. *)
 let command name doc term =
   Cmd.v (Cmd.info name ~doc) (Term.map (fun run -> Main, run) term)
 
+(** Disable interactive monitoring even on a terminal. *)
 let plain =
   Arg.(value & flag & info [ "plain" ] ~doc:"Disable the interactive MIDI monitor.")
 
+(** Provide a comparison mode in which rendering and foreign callbacks share the
+    initial domain. *)
 let single_domain =
   Arg.(
     value
@@ -27,6 +39,7 @@ let single_domain =
         ~doc:
           "Run the dashboard and MIDI callbacks on the same OCaml domain for comparison.")
 
+(** Select the legacy system routing backend and text output. *)
 let thru =
   Arg.(
     value
@@ -37,17 +50,24 @@ let thru =
           "Use legacy CoreMIDI Thru with plain logs. Avoid on systems experiencing \
            MIDIServer crashes.")
 
+(** Load the plan once for initial startup and retain its path for subsequent
+    reloads. *)
 let execute f file ~sleep =
   let open Or_error.Monad_infix in
   App.load file >>= f ~sleep file
 
+(** Lift a plan-consuming operation into a command with the common configuration
+    argument. *)
 let configured name doc f = command name doc Term.(const (execute f) $ config)
 
+(** Choose the execution mode before creating the watcher. Keep client creation and
+    notification delivery on the same thread. *)
 let start plain thru single_domain file =
   let interactive = (not (plain || thru)) && Dashboard.available () in
   let mode = if interactive && not single_domain then Separate else Main in
   mode, execute (App.start ~plain:(not interactive) ~thru) file
 
+(** The command group returns a deferred job together with its domain policy. *)
 let main =
   let commands =
     [ command
@@ -76,7 +96,8 @@ let main =
   in
   Cmd.group (Cmd.info "midipatch" ~doc:"CoreMIDI routing") commands
 
-(* Foreign CoreMIDI callbacks enter OCaml on domain zero. *)
+(** Foreign read callbacks enter OCaml on domain zero. Supply a monotonic sleep
+    function to the job and join any managed domain before returning its result. *)
 let launch (mode, run) =
   Eio_main.run (fun env ->
     let sleep = Eio.Time.Mono.sleep (Eio.Stdenv.mono_clock env) in

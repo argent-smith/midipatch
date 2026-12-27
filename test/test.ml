@@ -1,38 +1,57 @@
+(** Hardware-independent regression suite. Synthetic endpoint snapshots and scripted
+    backend operations exercise the same reconciliation loop as the CLI. *)
+
 open Base
 open Midipatch
 open Patch_domain
 open Endpoint
 
+(** Decode a JSON fixture using the production configuration parser. *)
 let parse s = Yojson.Safe.from_string s |> Config.parse
 
+(** A controller feeds one hub which fans out to two devices. The hub appears in both
+   endpoint directions. *)
 let good =
   {|{"devices":{"lp":"LP","hub":"Hub","a":"A","b":"B"},
 "routes":[{"from":"lp","to":["hub"]},{"from":"hub","to":["a","b"]}]}|}
 
+(** The validated fan-out fixture used for resolution tests. *)
 let original = Or_error.ok_exn (parse good)
+
+(** The expected traversal order for the fan-out fixture. *)
 let edges = Plan.edges original
 
+(** Alias different keys to the same display name to exercise validation after
+   expansion. *)
 let invalid routes =
   let json =
     Printf.sprintf {|{"devices":{"a":"A","b":"B","c":"A"},"routes":%s}|} routes
   in
   Alcotest.(check bool) "отказ" true (Result.is_error (parse json))
 
+(** Create a validated plan from pairs of display names. *)
 let plan pairs =
   List.map pairs ~f:(fun (source, destination) -> { Plan.source; destination })
   |> Plan.create
   |> Or_error.ok_exn
 
+(** The smallest live graph used by the router scripts. *)
 let ab = plan [ "A", "B" ]
+
+(** Wrap a synthetic input reference. *)
 let src = Source.of_int
+
+(** Wrap a synthetic output reference. *)
 let dst = Destination.of_int
 
+(** Resolve a fixture with independently typed source and destination IDs. *)
 let resolve p sources destinations =
   Plan.resolve
     p
     ~sources:(List.map sources ~f:(fun (n, i) -> n, src i))
     ~destinations:(List.map destinations ~f:(fun (n, i) -> n, dst i))
 
+(** Check direction and ordering when a single fan-out target is missing. *)
 let ports () =
   let routes =
     resolve original [ "LP", 1; "Hub", 2 ] [ "Hub", 3; "B", 4 ] |> Or_error.ok_exn
@@ -46,6 +65,7 @@ let ports () =
        (List.map routes ~f:snd)
        [ ready 1 3; Missing_destination; ready 2 4 ])
 
+(** Test all three incomplete endpoint combinations. *)
 let missing () =
   List.iter
     [ [], [], Route.Missing_both
@@ -59,12 +79,16 @@ let missing () =
         true
         (List.equal Route.equal_availability [ expected ] (List.map actual ~f:snd)))
 
+(** Use a deterministic topology with an intentionally ambiguous destination named X. *)
 let snapshot plan =
   resolve
     plan
     [ "A", 1; "B", 2 ]
     [ "A", 1; "B", 2; "C", 3; "D", 4; "E", 5; "X", 6; "X", 7 ]
 
+(** Consume scripted events and stop when the queue is empty. Positive numbers record
+   connection attempts and negative numbers record releases, including failures.
+   Return success, ordered operations and warning count. *)
 let execute
       ?(initial = ab)
       ?(read = snapshot)
@@ -97,11 +121,15 @@ let execute
   in
   Result.is_ok result, List.rev !log, !warnings
 
+(** Compare success, connection history and number of recoverable errors. *)
 let expect expected actual =
   Alcotest.(check (triple bool (list int) int)) "состояние" expected actual
 
+(** Build a valid reload event from an ordered list of pairs. *)
 let reload p = Router.Reload (Ok (plan p))
 
+(** Simulate an unchanged scan, disappearance and reconnection under a new reference
+   but the same display name. *)
 let lifecycle () =
   let steps = ref [ Some 2; Some 2; None; Some 3 ] in
   let read p =
@@ -111,11 +139,14 @@ let lifecycle () =
   in
   expect (true, [ 2; -2; 3; -3 ], 0) (execute ~read [ Changed; Changed; Changed ])
 
+(** Fail the second acquisition to check that the first successful handle is released. *)
 let rollback () =
   expect
     (false, [ 2; 3; -2 ], 0)
     (execute ~initial:(plan [ "A", "B"; "A", "C" ]) ~fail_connect:3 [])
 
+(** Drive the router through a supplied exit path and verify that the sole acquired
+   handle is released exactly once. *)
 let check_cleanup run =
   let closed = ref [] in
   let commands =
@@ -133,6 +164,8 @@ let check_cleanup run =
   run serve;
   Alcotest.(check (list int)) "cleanup once" [ 2 ] !closed
 
+(** Race a blocked event wait against completion on a managed domain. Cancellation
+   must unwind the resource log. *)
 let cancellation () =
   check_cleanup (fun serve ->
     Eio_main.run (fun env ->
@@ -141,17 +174,21 @@ let cancellation () =
         Eio.Fiber.first route (fun () -> Ok ())))
     |> Or_error.ok_exn)
 
+(** A raising event source must preserve its exception after releasing resources. *)
 let failed_wait () =
   check_cleanup (fun serve ->
     Alcotest.check_raises "wait failure" Stdlib.Exit (fun () ->
       ignore (serve (fun () -> raise Stdlib.Exit))))
 
+(** Check the even median, upper rank and rejection of empty samples. *)
 let stats () =
   let s = Statistics.summarize [ 4.; 1.; 3.; 2. ] |> Or_error.ok_exn in
   Alcotest.(check (float 0.001)) "p50" 2.5 s.p50;
   Alcotest.(check (float 0.001)) "p95" 4. s.p95;
   Alcotest.(check bool) "нет данных" true (Result.is_error (Statistics.summarize []))
 
+(** Check each independent diagnostic without depending on the exact formatting of the
+   combined error. *)
 let expect_errors result fragments =
   let error =
     Result.error result

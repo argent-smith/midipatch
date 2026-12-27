@@ -1,6 +1,8 @@
+(** Encode the probe sequence in two seven-bit fields. Comparing the complete payload
+    lets the receiver ignore a late reply to an earlier probe. *)
+
 open Base
 
-(* 501 distinct packets using only CC 20–23. *)
 let message index =
   Printf.sprintf
     "%c%c%c"

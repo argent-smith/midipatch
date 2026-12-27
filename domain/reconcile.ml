@@ -1,3 +1,5 @@
+(** Compute the work for one refresh without inspecting backend resources. *)
+
 open Base
 
 type 'a active = 'a Map.M(Route).t
@@ -9,6 +11,9 @@ type delta =
 
 let empty = Map.empty (module Route)
 
+(* A configured name may resolve to a new reference after reconnecting. Compare
+   concrete pairs so the old handle can be retired even when the display name is
+   unchanged. *)
 let diff active routes =
   let desired =
     List.filter_map routes ~f:(function

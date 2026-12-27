@@ -1,3 +1,5 @@
+(** Coordinate passive Clock capture, optional live CC traffic and post-run analysis. *)
+
 open Base
 open Patch_domain
 open Cmdliner
@@ -20,6 +22,9 @@ let report label ~start ~stop input output =
   show "Задержка" r.latency;
   show "Добавленный джиттер" r.jitter
 
+(* Schedule against the capture clock in milliseconds. If a wake-up is late, allow
+   partial catch-up but leave at least a quarter period after the last send
+   timestamp. Return the actual count. *)
 let generate ~sleep monitor send ~rate ~start ~stop =
   let period = 1000. /. Float.of_int rate in
   let rec loop i next =
@@ -36,6 +41,9 @@ let generate ~sleep monitor send ~rate ~start ~stop =
   in
   loop 0 start
 
+(* Compute the full window and optional scene windows independently. Keep the tail
+   separate to expose timing after the last request while CC generation is still
+   active. *)
 let inspect monitor ~start ~stop ~sent ~response_channel =
   let open Or_error.Monad_infix in
   Traffic.read monitor
@@ -90,6 +98,8 @@ let inspect monitor ~start ~stop ~sent ~response_channel =
   in
   Or_error.combine_errors_unit [ full; scenes; tail; replies; controls ]
 
+(* Wait briefly after the baseline boundary for in-flight replies. Timestamps
+   determine membership in the measured interval. *)
 let background ~sleep monitor seconds =
   let open Or_error.Monad_infix in
   let start = Traffic.now monitor in
@@ -100,6 +110,8 @@ let background ~sleep monitor seconds =
   >>= fun (source, hub) ->
   report "Фон" ~start ~stop (Stress.clocks source) (Stress.clocks hub)
 
+(* Keep capturing for another 150 ms after the send deadline. The response and CC
+   checks include late arrivals, while Clock analysis uses the original window. *)
 let measure ~sleep monitor ~duration ~rate ~response_channel sender =
   Stdio.printf
     "%s. Замер %d с. Переключайте сцены сейчас.\n%!"
@@ -117,6 +129,8 @@ let measure ~sleep monitor ~duration ~rate ~response_channel sender =
   sleep 0.15;
   inspect monitor ~start ~stop ~sent ~response_channel
 
+(* Validate the path and the passive baseline before opening a sender. Leave the
+   output port unopened unless the operator requested transmission. *)
 let run file baseline duration rate send response_channel ~sleep =
   let open Or_error.Monad_infix in
   (if Option.exists response_channel ~f:(fun n -> n < 1 || n > 16)

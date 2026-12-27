@@ -1,3 +1,6 @@
+(** One writer owns the connection table. Queries describe a candidate transition and
+    commands acquire or release its resources. *)
+
 open Base
 open Patch_domain
 
@@ -14,12 +17,16 @@ type event =
 
 open Or_error.Monad_infix
 
+(* Keep the accepted plan and its last availability report separate from the handles
+   still owned after a partial cleanup. *)
 type 'a state =
   { plan : Plan.t
   ; routes : Plan.routes
   ; active : (Plan.edge * 'a) Reconcile.active
   }
 
+(* Opening additions first can briefly create a feedback loop even when both plans
+   are individually acyclic. Include every handle still owned in this check. *)
 let prepare ~snapshot state plan =
   Or_error.try_with_join (fun () -> snapshot plan)
   >>= fun routes ->
@@ -36,6 +43,9 @@ let release commands active keys =
            ~ok:(fun () -> Map.remove remaining key, errors)
            ~error:(fun e -> remaining, e :: errors)))
 
+(* Record each new handle before trying the next connection. On failure unwind only
+   this batch in reverse acquisition order. A removal failure leaves the new plan
+   committed. *)
 let apply commands state plan (routes, { Reconcile.add; remove }) =
   let acquire (active, added) (key, edge) =
     Or_error.try_with_join (fun () -> commands.connect key)
@@ -53,6 +63,8 @@ let apply commands state plan (routes, { Reconcile.add; remove }) =
          let active, errors = release commands active added in
          { state with active }, Error (Error.of_list (e :: errors)))
 
+(* Consume idle ticks locally while healthy. An invalid reload reports its error but
+   still gives the previous plan a fresh snapshot. *)
 let rec next_plan ~wait ~retry ~warn current =
   match wait () with
   | Stop -> None
@@ -62,6 +74,9 @@ let rec next_plan ~wait ~retry ~warn current =
     Result.iter_error candidate ~f:warn;
     Some (Stdlib.Result.value candidate ~default:current)
 
+(* Publish ownership before calling user-supplied reporting and waiting functions.
+   Either can raise. Normal shutdown returns cleanup errors and the finalizer retries
+   outstanding handles. *)
 let serve ~snapshot ~commands ~initial ~wait ~report ~warn =
   (* Only the live resource log survives fiber cancellation. *)
   let owned = ref Reconcile.empty in

@@ -1,3 +1,5 @@
+(** Wire the command-line modes to a scoped client and a single routing loop. *)
+
 open Base
 open Patch_domain
 open Midipatch
@@ -18,6 +20,7 @@ let devices () =
     show "IN " ports.sources;
     show "OUT" ports.destinations)
 
+(* Resolve against one complete enumeration before issuing any connection command. *)
 let snapshot client plan =
   let open Or_error.Monad_infix in
   Midi.ports client
@@ -39,10 +42,13 @@ let routes plan =
 
 let warn e = Stdio.eprintf "Ошибка маршрутизации: %s\n%!" (Error.to_string_hum e)
 
+(* Restore the previous handler on switch release, including exceptional exit. *)
 let listen sw signal notify =
   let previous = Stdlib.Sys.signal signal (Signal_handle (fun _ -> notify ())) in
   Eio.Switch.on_release sw (fun () -> Stdlib.Sys.set_signal signal previous)
 
+(* Signals and keyboard actions set the same flags. Keep I/O and fiber operations out
+   of the signal handlers. Repeated reload requests coalesce. *)
 let controls sw =
   let stopped = Atomic.make false
   and pending = Atomic.make false in
@@ -53,6 +59,9 @@ let controls sw =
   listen sw Stdlib.Sys.sighup reload;
   quit, reload, stopped, pending
 
+(* Run the Core Foundation pump on the client thread. Stop takes priority over reload
+   and topology changes. Ten quiet ticks yield an idle retry opportunity without
+   enumerating ports. *)
 let rec next_event client ~sleep ~stopped ~pending ~poll file remaining =
   sleep 0.1;
   if Atomic.get stopped
@@ -84,6 +93,8 @@ let system_thru client ~sleep =
   in
   serve client ~sleep ~commands ~dashboard:None ~poll:Fn.ignore
 
+(* Only one consumer drains a relay. In plain mode the idle hook checks for send
+   failures. With a dashboard the refresh fiber also collects activity. *)
 let forward client ~plain ~sleep file initial =
   let monitor = not plain in
   let open Or_error.Monad_infix in

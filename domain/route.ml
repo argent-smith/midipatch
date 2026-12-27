@@ -1,6 +1,9 @@
+(** Keep one ordering for concrete endpoint pairs across all routing maps. *)
+
 open Base
 open Endpoint
 
+(* Derive comparison on the record before constructing its comparator witness. *)
 module T = struct
   type t =
     { source : Source.t
@@ -19,6 +22,8 @@ type availability =
   | Missing_both
 [@@deriving equal, sexp_of]
 
+(* Combine both missing-side errors into a single display state. Only the successful
+   branch can construct a usable pair. *)
 let availability src dst =
   Result.combine
     (Result.of_option src ~error:Missing_source)

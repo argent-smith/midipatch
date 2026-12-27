@@ -1,0 +1,41 @@
+; Build the executable and test modules for odoc without executing them.
+
+(subdir
+ cli
+ (copy_files
+  (files ../../bin/*.ml)
+  (only_sources))
+ (copy_files
+  (files ../../bin/*.mli)
+  (only_sources))
+ (library
+  (name midipatch_cli)
+  (libraries
+   base
+   stdio
+   cmdliner
+   eio
+   eio_main
+   eio.unix
+   notty-community
+   notty-community.unix
+   midipatch
+   patch_domain
+   core_midi
+   yojson)
+  (preprocess
+   (pps ppx_jane))))
+
+(subdir
+ tests
+ (copy_files
+  (files ../../test/*.ml)
+  (only_sources))
+ (library
+  (name midipatch_tests)
+  (optional)
+  (libraries base alcotest patch_domain midipatch eio eio_main yojson)))
+
+(library
+ (name midipatch_docs)
+ (modules site))
