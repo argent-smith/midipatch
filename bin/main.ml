@@ -22,7 +22,7 @@ type execution =
 (** Pair ordinary commands with their default execution policy without running them
     during argument parsing. *)
 let command name doc term =
-  Cmd.v (Cmd.info name ~doc) (Term.map (fun run -> Main, run) term)
+  Cmd.v (Cmd.info name ~doc) (Term.map (fun run -> Main, fun ~mgr:_ -> run) term)
 
 (** Disable interactive monitoring even on a terminal. *)
 let plain =
@@ -68,15 +68,33 @@ let configured name doc f =
 
 (** Choose the execution mode before creating the watcher. Keep client creation and
     notification delivery on the same thread. *)
+let runloop =
+  Arg.(
+    value
+    & flag
+    & info [ "runloop" ] ~doc:"Experimental dedicated CoreMIDI notification domain.")
+
 let start =
   let open Term.Syntax in
   let+ file = config
+  and+ runloop = runloop
   and+ plain = plain
   and+ thru = thru
   and+ single_domain = single_domain in
   let interactive = (not (plain || thru)) && Dashboard.available () in
   let mode = if interactive && not single_domain then Separate else Main in
-  mode, execute (App.start ~plain:(not interactive) ~thru) file
+  let run ~mgr ~sleep =
+    let start ~sleep file initial =
+      let route watch =
+        App.start ~watch ~plain:(not interactive) ~thru ~sleep file initial
+      in
+      if runloop
+      then Core_midi.Bridge.with_watcher mgr (fun await -> route (Some await))
+      else route None
+    in
+    execute start file ~sleep
+  in
+  mode, run
 
 (** The command group returns a deferred job together with its domain policy. *)
 let main =
@@ -112,6 +130,7 @@ let main =
 let launch (mode, run) =
   Eio_main.run (fun env ->
     let sleep = Eio.Time.Mono.sleep (Eio.Stdenv.mono_clock env) in
+    let run = run ~mgr:(Eio.Stdenv.domain_mgr env) in
     match mode with
     | Main -> run ~sleep
     | Separate ->

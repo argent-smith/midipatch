@@ -1,6 +1,8 @@
 (** Isolated topology test. No packet injection or system Thru connections. *)
 
 open Base
+module Bridge = Bridge.Make ()
+module Native = Bridge.Native
 module B = Native.B
 
 let ms start stop = Int64.to_float Int64.(stop - start) /. 1e6
@@ -163,9 +165,33 @@ let cancel env =
   let started = Eio.Fiber.first watcher trigger in
   Stdio.printf "Отмена и завершение домена %.3f мс\n%!" (elapsed started)
 
+(** Print a private route before creating its endpoints. A second process
+    can observe two hotplug cycles without opening physical connections. *)
+let pair env =
+  let sleep = Eio.Time.sleep (Eio.Stdenv.clock env) in
+  let prefix = Printf.sprintf "MP-CF-%Ld" (B.timestamp ()) in
+  Stdio.printf
+    {|{"devices":{"a":"%s-in","b":"%s-out"},"routes":[{"from":"a","to":["b"]}]}
+%!|}
+    prefix
+    prefix;
+  let cycle client =
+    sleep 1.;
+    let src = B.endpoint client (prefix ^ "-in") B.make_src in
+    let dst =
+      B.endpoint client (prefix ^ "-out") (fun c n -> B.make_dst c n discard Ctypes.null)
+    in
+    sleep 1.;
+    List.iter [ src; dst ] ~f:(fun id -> B.check "MIDIEndpointDispose" (dispose id))
+  in
+  Native.with_client "midipatch fixture" None (fun client ->
+    cycle client;
+    cycle client)
+
 let execute mode cycles () =
   Eio_main.run (fun env ->
     match mode with
+    | `Pair -> pair env
     | `Cancel -> cancel env
     | `Burst -> burst env
     | `Event -> measure env cycles false
@@ -181,7 +207,12 @@ let term =
       value
       & vflag
           `Event
-          [ `Poll, info [ "poll" ] ~doc:"Use the 100 ms control loop."
+          [ ( `Pair
+            , info
+                [ "pair" ]
+                ~doc:"Print a temporary JSON plan and cycle its two virtual ports twice."
+            )
+          ; `Poll, info [ "poll" ] ~doc:"Use the 100 ms control loop."
           ; `Burst, info [ "burst" ] ~doc:"Coalesce eight virtual sources."
           ; `Cancel, info [ "cancel" ] ~doc:"Cancel an idle watcher."
           ])

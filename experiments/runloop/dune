@@ -2,6 +2,14 @@
  (files ../../core_midi/bindings.ml)
  (only_sources))
 
+(copy_files
+ (files ../../core_midi/native.ml)
+ (only_sources))
+
+(copy_files
+ (files ../../core_midi/bridge.ml)
+ (only_sources))
+
 (executable
  (name probe)
  (libraries

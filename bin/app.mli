@@ -14,12 +14,13 @@ val devices : unit -> unit Or_error.t
     offline endpoint is a reportable state. *)
 val routes : Plan.t -> unit Or_error.t
 
-(** [start ~plain ~thru ~sleep file initial] runs [initial] until a stop request.
-    Reloads read [file]. [thru] selects legacy system connections and disables the
+(** [start ~watch ~plain ~thru ~sleep file initial] runs [initial] until a stop request.
+    [watch] supplies the optional dedicated topology waiter. Reloads read [file]. [thru] selects legacy system connections and disables the
     dashboard. Otherwise [plain] disables monitoring and uses text logs. [sleep]
     suspends the calling fiber for a duration in seconds. *)
 val start
-  :  plain:bool
+  :  watch:(unit -> unit) option
+  -> plain:bool
   -> thru:bool
   -> sleep:(float -> unit)
   -> string

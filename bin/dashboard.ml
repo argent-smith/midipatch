@@ -119,9 +119,9 @@ let rec tick ~sleep t ui monitor last_log size =
 
 (* The routing fiber determines session lifetime. Its two daemon siblings are
    cancelled before the switch releases the terminal. *)
-let start monitor ~sleep ~quit ~reload run =
+let start ~runloop monitor ~sleep ~quit ~reload run =
   Eio.Switch.run (fun sw ->
-    let t = create () in
+    let t = create ~runloop in
     let ui = Term.create ~dispose:false ~mouse:false ~bpaste:false () in
     Eio.Switch.on_release sw (fun () -> Term.release ui);
     Eio.Fiber.fork_daemon ~sw (fun () -> keys t ui ~quit ~reload);

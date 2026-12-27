@@ -47,13 +47,18 @@ let listen sw signal notify =
   let previous = Stdlib.Sys.signal signal (Signal_handle (fun _ -> notify ())) in
   Eio.Switch.on_release sw (fun () -> Stdlib.Sys.set_signal signal previous)
 
-(* Signals and keyboard actions set the same flags. Keep I/O and fiber operations out
+(* Signals and keyboard actions set the same flags. Keep I/O and suspension out
    of the signal handlers. Repeated reload requests coalesce. *)
-let controls sw =
+let controls sw wake =
   let stopped = Atomic.make false
   and pending = Atomic.make false in
-  let quit () = Atomic.set stopped true
-  and reload () = Atomic.set pending true in
+  let quit () =
+    Atomic.set stopped true;
+    wake ()
+  and reload () =
+    Atomic.set pending true;
+    wake ()
+  in
   listen sw Stdlib.Sys.sigint quit;
   listen sw Stdlib.Sys.sigterm quit;
   listen sw Stdlib.Sys.sighup reload;
@@ -76,26 +81,62 @@ let rec next_event client ~sleep ~stopped ~pending ~poll file remaining =
     Router.Idle)
   else next_event client ~sleep ~stopped ~pending ~poll file (remaining - 1)
 
-let serve client ~sleep ~commands ~dashboard ~poll file initial =
+(* Register the waiter before testing flags. A signal arriving during
+   the test therefore cannot be lost. Idle ticks are for recovery and
+   relay diagnostics only and never pump Core Foundation. *)
+let event_wait sw ~sleep ~wake ~stopped ~pending ~poll file await =
+  let changed = Atomic.make false
+  and idle = Atomic.make false in
+  let rec publish flag wait () =
+    wait ();
+    Atomic.set flag true;
+    Eio.Condition.broadcast wake;
+    publish flag wait ()
+  in
+  Eio.Fiber.fork_daemon ~sw (publish changed await);
+  Eio.Fiber.fork_daemon ~sw (publish idle (fun () -> sleep 1.));
+  let next () =
+    if Atomic.get stopped
+    then Some Router.Stop
+    else if Atomic.exchange pending false
+    then Some (Router.Reload (load file))
+    else if Atomic.exchange changed false
+    then Some Router.Changed
+    else if Atomic.exchange idle false
+    then (
+      poll ();
+      Some Router.Idle)
+    else None
+  in
+  fun () -> Eio.Condition.loop_no_mutex wake next
+
+let serve ~watch client ~sleep ~commands ~dashboard ~poll file initial =
   Eio.Switch.run (fun sw ->
-    let quit, reload, stopped, pending = controls sw in
-    let wait () = next_event client ~sleep ~stopped ~pending ~poll file 10 in
+    let wake = Eio.Condition.create () in
+    let notify () = if Option.is_some watch then Eio.Condition.broadcast wake in
+    let quit, reload, stopped, pending = controls sw notify in
+    let wait =
+      match watch with
+      | None -> fun () -> next_event client ~sleep ~stopped ~pending ~poll file 10
+      | Some await -> event_wait sw ~sleep ~wake ~stopped ~pending ~poll file await
+    in
     let run ~report ~warn =
       Router.serve ~snapshot:(snapshot client) ~commands ~initial ~wait ~report ~warn
     in
     match dashboard with
     | None -> run ~report ~warn
-    | Some relay -> Dashboard.start relay ~sleep ~quit ~reload run)
+    | Some relay ->
+      Dashboard.start ~runloop:(Option.is_some watch) relay ~sleep ~quit ~reload run)
 
-let system_thru client ~sleep =
+let system_thru ~watch client ~sleep =
   let commands =
     Router.{ connect = Midi.connect client; disconnect = Midi.disconnect client }
   in
-  serve client ~sleep ~commands ~dashboard:None ~poll:Fn.ignore
+  serve ~watch client ~sleep ~commands ~dashboard:None ~poll:Fn.ignore
 
 (* Only one consumer drains a relay. In plain mode the idle hook checks for send
    failures. With a dashboard the refresh fiber also collects activity. *)
-let forward client ~plain ~sleep file initial =
+let forward ~watch client ~plain ~sleep file initial =
   let monitor = not plain in
   let open Or_error.Monad_infix in
   Midi.relay client ~monitor
@@ -105,9 +146,12 @@ let forward client ~plain ~sleep file initial =
   in
   let dashboard = Option.some_if monitor relay in
   let poll () = if not monitor then Result.iter_error (Midi.drain relay) ~f:warn in
-  serve client ~sleep ~commands ~dashboard ~poll file initial
+  serve ~watch client ~sleep ~commands ~dashboard ~poll file initial
 
-let start ~plain ~thru ~sleep file initial =
-  Midi.with_watcher (fun client ->
-    let run = if thru then system_thru client else forward client ~plain in
+let start ~watch ~plain ~thru ~sleep file initial =
+  let with_client =
+    if Option.is_some watch then Midi.with_client else Midi.with_watcher
+  in
+  with_client (fun client ->
+    let run = if thru then system_thru ~watch client else forward ~watch client ~plain in
     run ~sleep file initial)

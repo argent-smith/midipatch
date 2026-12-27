@@ -123,6 +123,11 @@ Ctypes registers incoming MIDI threads on the main domain. They forward
 packets using an atomic snapshot of the routing table. The dashboard
 reads activity counters without blocking the forwarding thread on I/O.
 
+Use `make run RUNLOOP=1` or `midipatch start --runloop` to try the
+[dedicated notification domain](docs/architecture.md#experimental-run-loop).
+This adds one domain (`TUI / 3D` with the default dashboard). The packet
+relay and your JSON plan stay the same. Omit the flag to revert.
+
 Use `make run SINGLE_DOMAIN=1` or `midipatch start --single-domain` to
 compare against the shared-domain dashboard (`TUI / 1D`).
 The header shows the mode in terminals at least 66 columns wide.

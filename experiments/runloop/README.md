@@ -3,7 +3,7 @@
 This macOS experiment replaces the 100 ms topology check with a blocking
 Core Foundation run loop in its own OCaml domain. A single Eio consumer
 waits for a signal and checks a fresh list of endpoint references.
-The production router, its CLI and its MIDI callback are unchanged.
+The router shares this implementation through its optional `--runloop` mode.
 
 ## Reproduce
 
@@ -39,7 +39,7 @@ ten cycles and five seconds for each cancellation test.
 
 The installed macOS SDK's `MIDIServices.h` documents that the notification
 procedure runs on the run loop current at the first `MIDIClientCreate`.
-[Native](native.ml) creates that client before the generator client.
+[Native](../../core_midi/native.ml) creates that client before the generator client.
 It checks the current run-loop pointer on every relevant notification.
 The probe shares the production [bindings](../../core_midi/bindings.ml)
 through a Dune source copy. There are no additional C stubs.
@@ -63,7 +63,7 @@ sequenceDiagram
     O-->>E: Join before leaving switch
 ```
 
-[Bridge](bridge.ml) uses a thread-safe Eio semaphore and one atomic
+[Bridge](../../core_midi/bridge.ml) uses a thread-safe Eio semaphore and one atomic
 optional timestamp. The timestamp records the first unconsumed change.
 A compare-and-set from empty to occupied releases one token. Further
 notifications coalesce until the consumer exchanges the cell for empty.
@@ -135,9 +135,28 @@ The existing router can continue consuming `Router.Changed`. The bridge
 does not identify the changed endpoint. Unrelated topology changes can
 also wake the consumer, so every observation checks the expected ID.
 
-Before removing the production timer, also provide wake-ups for quit,
-reload and relay failures, plus a one-shot retry after reconciliation
-errors. Preserve the existing priority and cancellation rules. The
+The experimental router wakes on quit, reload and topology changes.
+A separate one-second tick handles retries and plain-mode errors. The
 additional domain has a cost that needs measurement with the TUI and
 live traffic. This prototype does not test packet latency, physical USB
 hot-plug, complete route reconciliation or long-running stability.
+
+## Router smoke test
+
+Run this in fish from the project root. Wait for the generated plan
+before starting the router. Press `q` after two connection cycles.
+
+```fish
+set plan (mktemp)
+_build/default/experiments/runloop/probe.exe --pair >$plan &
+for i in (seq 100)
+    test -s $plan; and break
+    sleep 0.05
+end
+test -s $plan; and _build/default/bin/main.exe start --runloop -c $plan
+```
+
+The fixture creates a unique source and destination twice, one second
+apart, without sending packets. Both text and interactive modes observed
+reconnection. In a separate text run an invalid reload retained the
+previous plan. SIGTERM and interactive quit both stopped the router.

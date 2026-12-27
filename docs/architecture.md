@@ -23,7 +23,7 @@ assume the surrounding modules and local bindings.
 | What survives a failed reload? | [Reconciliation](#reconciliation) |
 | Why mix Base and Stdlib? | [Library choices](#library-choices) |
 | What was measured? | [Measurement boundaries](#measurement-boundaries) |
-| How could polling change? | [Proposed design](#proposed-design) |
+| How do I enable native notifications? | [Experimental run loop](#experimental-run-loop) |
 
 ## A routing example
 
@@ -785,39 +785,42 @@ build compiles separate copies of the CLI and test modules for odoc.
 It does not execute them. The generator in [docs/site.ml](site.ml)
 assembles the offline index and HTML source views.
 
-## Proposed design
+## Experimental run loop
 
 The [virtual-port prototype](../experiments/runloop/README.md) tests the
 native notification bridge and cancellation separately from the router.
 It includes a polling control and measurements for both modes.
 
-**Design alternative only.** The current version still wakes the routing
-fiber every 100 ms. A future design could keep the existing router
-contract and replace the implementation of `wait` with a wakeable event
-source.
+The default watcher still pumps notifications every 100 ms. With
+`make run RUNLOOP=1`, the first MIDI client belongs to a dedicated
+domain running CFRunLoop. The router opens a second client after the
+observer is ready. Both modes use the same snapshot and command logic.
 
 ```mermaid
 flowchart TB
     Native[Native topology notification] --> Bridge[Run-loop compatible wake-up]
     Keys[Keyboard commands] --> Events[Coalesced control events]
-    Signals[Signal flags] --> Bridge
+    Signals[Signal flags] --> Events
     Bridge --> Events
-    Retry[Retry timer after failure] --> Events
+    Retry[One-second maintenance tick] --> Events
     Events --> Wait[Wait for next decision]
     Wait --> Owner[Single routing fiber]
     Owner --> Table[Published feed map]
     Table --> Callback[Existing MIDI read callback]
 ```
 
-A queue alone cannot deliver a callback waiting on an unserviced Core
-Foundation run loop. The design must preserve thread affinity or provide
-a dedicated owner for that loop. A foreign callback must be able to
-notify the scheduler without blocking on a full queue. Stop must take
-priority over reload, and topology changes must remain coalescible.
-Plain mode still needs a way to surface pending send errors during quiet
-periods.
+The native callback releases a semaphore once per pending batch.
+A daemon fiber consumes the token and sets the topology flag. Signals
+and keyboard actions set control flags. An Eio condition wakes the
+single writer, which checks stop, reload, topology and maintenance in
+that order. The one-second tick drains plain-mode errors and allows
+failed reconciliation to retry. Healthy idle ticks skip enumeration.
 
-A useful experiment would measure idle wake-ups, time from unplug to
-published state, shutdown latency and Clock tails under identical traffic.
-The expected benefit concerns control responsiveness. The packet callback
-already forwards independently of the 100 ms timer.
+The dashboard still refreshes every 100 ms. Its domain also runs the
+routing fiber. With the dedicated observer the default interactive
+session uses three domains. The packet callback path is unchanged.
+Shutdown disposes the relay client before signalling and waking the
+native loop and joining the observer domain.
+
+Physical hotplug, idle CPU use and Clock latency under load still
+need comparison against the default mode.

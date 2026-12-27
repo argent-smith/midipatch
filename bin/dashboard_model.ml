@@ -27,7 +27,8 @@ let message = function
 (** Histories and console entries are newest first. [offset] selects the first
     visible route. [command] distinguishes shortcut mode from an empty input line. *)
 type state =
-  { mutable routes : Plan.routes
+  { runloop : bool (** Dedicated notification domain. *)
+  ; mutable routes : Plan.routes
     (** Latest reported availability in configuration order. *)
   ; mutable history : (int, Activity.t list, Int.comparator_witness) Map.t
     (** Up to ten frames per source reference. *)
@@ -45,8 +46,14 @@ let log t level s =
   t.log <- (time, level, s) :: List.take t.log 99
 
 (** Start with an empty viewport and keyboard shortcuts enabled. *)
-let create () =
-  { routes = []; history = Map.empty (module Int); log = []; offset = 0; command = None }
+let create ~runloop =
+  { runloop
+  ; routes = []
+  ; history = Map.empty (module Int)
+  ; log = []
+  ; offset = 0
+  ; command = None
+  }
 
 (** Append a recoverable error without interrupting the routing loop. *)
 let warn t e = log t Warning (Error.to_string_hum e)

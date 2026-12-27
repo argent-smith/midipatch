@@ -101,7 +101,7 @@ let write ctx y x style s = put ctx y x (text style s)
 
 (** Count available routes across the whole plan and show the actual rendering domain
     when space permits. *)
-let header ctx { w; rows; offset; _ } routes =
+let header ~runloop ctx { w; rows; offset; _ } routes =
   let write = write ctx in
   let count = List.length routes in
   let ready = List.count routes ~f:(fun (_, s) -> Option.is_some (source s)) in
@@ -112,15 +112,16 @@ let header ctx { w; rows; offset; _ } routes =
     (if ready = count then live else amber)
     (Printf.sprintf "%d/%d подключено" ready count);
   if w >= 66
-  then
-    write 0 34 quiet (if Stdlib.Domain.is_main_domain () then "TUI / 1D" else "TUI / 2D");
-  if count > rows
-  then
-    write
-      0
-      (w - 17)
-      quiet
-      (Printf.sprintf "%d–%d / %d" (offset + 1) (offset + rows) count)
+  then (
+    let domains = if Stdlib.Domain.is_main_domain () then 1 else 2 in
+    write 0 34 quiet (Printf.sprintf "TUI / %dD" (domains + Bool.to_int runloop));
+    if count > rows
+    then
+      write
+        0
+        (w - 17)
+        quiet
+        (Printf.sprintf "%d–%d / %d" (offset + 1) (offset + rows) count))
 
 (** Align column labels with the endpoint and activity cells of each route. *)
 let columns ctx { dest; meters; graph; _ } =
@@ -202,7 +203,7 @@ let draw t (w, h) =
   then write ctx 0 0 amber "midipatch   ≥ 56 × 9   q выход"
   else (
     let l = layout t w h in
-    header ctx l t.routes;
+    header ~runloop:t.runloop ctx l t.routes;
     columns ctx l;
     List.take (List.drop t.routes l.offset) l.rows
     |> List.iteri ~f:(route ctx l t.history);
