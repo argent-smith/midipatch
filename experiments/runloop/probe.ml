@@ -1,0 +1,199 @@
+(** Isolated topology test. No packet injection or system Thru connections. *)
+
+open Base
+module B = Native.B
+
+let ms start stop = Int64.to_float Int64.(stop - start) /. 1e6
+let elapsed start = ms start (B.timestamp ())
+let dispose = B.bind "MIDIEndpointDispose" Ctypes.(int @-> returning int)
+let discard _ _ _ = ()
+
+type timing =
+  { native : float
+  ; notify : float
+  ; resume : float
+  ; total : float
+  }
+
+let report label samples =
+  let s = Patch_domain.Statistics.summarize samples |> Or_error.ok_exn in
+  Stdio.printf
+    "%s n=%d, мс p50 %.4f p95 %.4f max %.4f\n%!"
+    label
+    (List.length samples)
+    s.p50
+    s.p95
+    s.maximum
+
+(** Ignore stale wake-ups. Only a snapshot containing the expected
+    reference state after a fresh notification completes a transition. *)
+let rec observe await ids id present started =
+  let at = await () in
+  let resumed = B.timestamp () in
+  if Int64.(at >= started) && Bool.equal (List.mem (ids ()) id ~equal:Int.equal) present
+  then at, resumed
+  else observe await ids id present started
+
+let transition clock await ids present change =
+  let started = B.timestamp () in
+  let id = change () in
+  let native = elapsed started in
+  let at, resumed =
+    Eio.Time.with_timeout_exn clock 3. (fun () -> observe await ids id present started)
+  in
+  id, { native; notify = ms started at; resume = ms at resumed; total = elapsed started }
+
+let series clock await cycles label ids create =
+  let cycle _ =
+    let change = transition clock await ids in
+    let id, added = change true create in
+    let _, removed =
+      change false (fun () ->
+        B.check "MIDIEndpointDispose" (dispose id);
+        id)
+    in
+    added, removed
+  in
+  let add, remove = List.init cycles ~f:cycle |> List.unzip in
+  report (label ^ " +") (List.map add ~f:(fun t -> t.total));
+  report (label ^ " -") (List.map remove ~f:(fun t -> t.total));
+  add @ remove
+
+let exercise clock await cycles client =
+  let prefix = Printf.sprintf "MP-CF-%Ld" (B.timestamp ()) in
+  let src () = B.endpoint client (prefix ^ "-in") B.make_src in
+  let dst () =
+    B.endpoint client (prefix ^ "-out") (fun c n -> B.make_dst c n discard Ctypes.null)
+  in
+  let run = series clock await cycles in
+  let sources = run "IN" B.source_ids src in
+  let destinations = run "OUT" B.destination_ids dst in
+  let samples = sources @ destinations in
+  report "Вызов CoreMIDI" (List.map samples ~f:(fun t -> t.native));
+  report "Начало → callback" (List.map samples ~f:(fun t -> t.notify));
+  report "Callback → Eio" (List.map samples ~f:(fun t -> t.resume));
+  report "Начало → снимок" (List.map samples ~f:(fun t -> t.total))
+
+(** A control run uses the same process, endpoint sequence and snapshot
+    check, but services the observer on the Eio thread every 100 ms. *)
+let with_poll clock f =
+  let bridge = Bridge.create () in
+  let rec await () =
+    Eio.Time.sleep clock 0.1;
+    B.poll_changes ();
+    if Eio.Semaphore.get_value bridge.wake > 0 then Bridge.await bridge else await ()
+  in
+  Native.with_observer ~notify:(Bridge.notify bridge) (fun _ -> f bridge await)
+
+(** Delay consumption during a burst to exercise the one-token invariant.
+    The sleeps belong to the test producer, never to the event bridge. *)
+let burst env =
+  let clock = Eio.Stdenv.clock env in
+  let check (bridge : Bridge.t) ids present =
+    Eio.Time.sleep clock 0.6;
+    let tokens = Eio.Semaphore.get_value bridge.wake in
+    if tokens > 1 then failwith "Лишние пробуждения";
+    ignore (Eio.Time.with_timeout_exn clock 3. (fun () -> Bridge.await bridge));
+    let live = B.source_ids () in
+    let matches id = Bool.equal present (List.mem live id ~equal:Int.equal) in
+    if not (List.for_all ids ~f:matches) then failwith "Неполный снимок";
+    Stdio.printf
+      "%s %d, уведомлений всего %d, ожидающих сигналов %d\n%!"
+      (if present then "Создано" else "Удалено")
+      (List.length ids)
+      (Atomic.get bridge.callbacks)
+      tokens
+  in
+  let batch bridge client =
+    let prefix = B.timestamp () in
+    let ids =
+      List.init 8 ~f:(fun i ->
+        B.endpoint client (Printf.sprintf "MP-CF-%Ld-%d" prefix i) B.make_src)
+    in
+    check bridge ids true;
+    List.iter ids ~f:(fun id -> B.check "MIDIEndpointDispose" (dispose id));
+    check bridge ids false
+  in
+  Bridge.with_watcher (Eio.Stdenv.domain_mgr env) (fun bridge ->
+    Native.with_client "midipatch batch" None (batch bridge))
+
+let check_idle clock (bridge : Bridge.t) =
+  Eio.Time.sleep clock 0.4;
+  let before = Atomic.get bridge.callbacks in
+  Eio.Time.sleep clock 1.;
+  Stdio.printf
+    "Уведомления %d, за секунду простоя %d\n%!"
+    before
+    (Atomic.get bridge.callbacks - before);
+  if Atomic.get bridge.wrong_loop then failwith "Чужой CFRunLoop"
+
+let measure env cycles poll =
+  let clock = Eio.Stdenv.clock env in
+  let test (bridge : Bridge.t) await =
+    Native.with_client "midipatch virtual test" None (exercise clock await cycles);
+    if not poll then check_idle clock bridge;
+    B.timestamp ()
+  in
+  let finish =
+    if poll
+    then with_poll clock test
+    else
+      Bridge.with_watcher (Eio.Stdenv.domain_mgr env) (fun t ->
+        test t (fun () -> Bridge.await t))
+  in
+  Stdio.printf "Остановка %.3f мс\n%!" (elapsed finish)
+
+(** Cancel the consumer while the owner is blocked inside Core Foundation. *)
+let cancel env =
+  let ready, signal = Eio.Promise.create () in
+  let watcher () =
+    Bridge.with_watcher (Eio.Stdenv.domain_mgr env) (fun bridge ->
+      Eio.Promise.resolve signal ();
+      let rec wait () =
+        ignore (Bridge.await bridge);
+        wait ()
+      in
+      wait ())
+  in
+  let trigger () =
+    Eio.Promise.await ready;
+    Eio.Time.sleep (Eio.Stdenv.clock env) 0.1;
+    B.timestamp ()
+  in
+  let started = Eio.Fiber.first watcher trigger in
+  Stdio.printf "Отмена и завершение домена %.3f мс\n%!" (elapsed started)
+
+let execute mode cycles () =
+  Eio_main.run (fun env ->
+    match mode with
+    | `Cancel -> cancel env
+    | `Burst -> burst env
+    | `Event -> measure env cycles false
+    | `Poll -> measure env cycles true)
+
+let term =
+  let open Cmdliner in
+  let open Term.Syntax in
+  let+ cycles =
+    Arg.(value & opt int 10 & info [ "cycles" ] ~doc:"Cycles per direction (1-100).")
+  and+ mode =
+    Arg.(
+      value
+      & vflag
+          `Event
+          [ `Poll, info [ "poll" ] ~doc:"Use the 100 ms control loop."
+          ; `Burst, info [ "burst" ] ~doc:"Coalesce eight virtual sources."
+          ; `Cancel, info [ "cancel" ] ~doc:"Cancel an idle watcher."
+          ])
+  in
+  if cycles < 1 || cycles > 100
+  then `Error (true, "--cycles: 1–100")
+  else `Ok (execute mode cycles)
+
+let () =
+  let open Cmdliner in
+  let command = Cmd.v (Cmd.info "runloop-probe") (Term.ret term) in
+  match Cmd.eval_value command with
+  | Ok (`Ok run) -> run ()
+  | Ok (`Help | `Version) -> ()
+  | Error _ -> Stdlib.exit Cmd.Exit.cli_error

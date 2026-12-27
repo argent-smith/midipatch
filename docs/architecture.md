@@ -787,6 +787,10 @@ assembles the offline index and HTML source views.
 
 ## Proposed design
 
+The [virtual-port prototype](../experiments/runloop/README.md) tests the
+native notification bridge and cancellation separately from the router.
+It includes a polling control and measurements for both modes.
+
 **Design alternative only.** The current version still wakes the routing
 fiber every 100 ms. A future design could keep the existing router
 contract and replace the implementation of `wait` with a wakeable event

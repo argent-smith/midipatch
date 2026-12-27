@@ -1,0 +1,17 @@
+(copy_files
+ (files ../../core_midi/bindings.ml)
+ (only_sources))
+
+(executable
+ (name probe)
+ (libraries
+  base
+  stdio
+  cmdliner
+  ctypes
+  ctypes-foreign
+  eio
+  eio_main
+  patch_domain)
+ (preprocess
+  (pps ppx_jane)))
