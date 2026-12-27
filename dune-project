@@ -2,6 +2,7 @@
 (name midipatch)
 (source (github argent-smith/midipatch))
 (authors "Pavel Argentov")
+(license 0BSD)
 (maintainers "Pavel Argentov <448040+argent-smith@users.noreply.github.com>")
 (generate_opam_files true)
 (package

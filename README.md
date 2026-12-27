@@ -215,3 +215,8 @@ See the [stress test guide and measured results](docs/stress.md) for the
   probes. Only MIDI commands load macOS frameworks.
 - `bin/` combines Cmdliner, process signals, I/O and measurements.
 - `test/` runs Alcotest with simulated connection operations.
+
+## License
+
+Midipatch is distributed under the [Zero-Clause BSD license](LICENSE)
+(SPDX identifier `0BSD`). Dependencies retain their own licenses.
