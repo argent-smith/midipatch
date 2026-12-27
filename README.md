@@ -218,5 +218,5 @@ See the [stress test guide and measured results](docs/stress.md) for the
 
 ## License
 
-Midipatch is distributed under the [Zero-Clause BSD license](LICENSE)
-(SPDX identifier `0BSD`). Dependencies retain their own licenses.
+Midipatch is distributed under the [BSD 3-Clause License](LICENSE)
+(SPDX identifier `BSD-3-Clause`). Dependencies retain their own licenses.

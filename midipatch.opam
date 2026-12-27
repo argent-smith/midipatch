@@ -3,7 +3,7 @@ opam-version: "2.0"
 synopsis: "CoreMIDI router for macOS"
 maintainer: ["Pavel Argentov <448040+argent-smith@users.noreply.github.com>"]
 authors: ["Pavel Argentov"]
-license: "0BSD"
+license: "BSD-3-Clause"
 homepage: "https://github.com/argent-smith/midipatch"
 bug-reports: "https://github.com/argent-smith/midipatch/issues"
 depends: [
