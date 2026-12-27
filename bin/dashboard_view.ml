@@ -99,9 +99,9 @@ let put ctx y x image = ctx := I.pad ~l:x ~t:y image :: !ctx
 (** Place a sanitized label at a row and column. *)
 let write ctx y x style s = put ctx y x (text style s)
 
-(** Count available routes across the whole plan and show the actual rendering domain
+(** Count available routes across the whole plan and show the session domain count
     when space permits. *)
-let header ~runloop ctx { w; rows; offset; _ } routes =
+let header ~domains ctx { w; rows; offset; _ } routes =
   let write = write ctx in
   let count = List.length routes in
   let ready = List.count routes ~f:(fun (_, s) -> Option.is_some (source s)) in
@@ -113,8 +113,7 @@ let header ~runloop ctx { w; rows; offset; _ } routes =
     (Printf.sprintf "%d/%d подключено" ready count);
   if w >= 66
   then (
-    let domains = if Stdlib.Domain.is_main_domain () then 1 else 2 in
-    write 0 34 quiet (Printf.sprintf "TUI / %dD" (domains + Bool.to_int runloop));
+    write 0 34 quiet (Printf.sprintf "TUI / %dD" domains);
     if count > rows
     then
       write
@@ -203,7 +202,7 @@ let draw t (w, h) =
   then write ctx 0 0 amber "midipatch   ≥ 56 × 9   q выход"
   else (
     let l = layout t w h in
-    header ~runloop:t.runloop ctx l t.routes;
+    header ~domains:t.domains ctx l t.routes;
     columns ctx l;
     List.take (List.drop t.routes l.offset) l.rows
     |> List.iteri ~f:(route ctx l t.history);

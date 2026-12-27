@@ -110,7 +110,7 @@ let event_wait sw ~sleep ~wake ~stopped ~pending ~poll file await =
   in
   fun () -> Eio.Condition.loop_no_mutex wake next
 
-let serve ~watch client ~sleep ~commands ~dashboard ~poll file initial =
+let serve ~ui_mgr ~watch client ~sleep ~commands ~dashboard ~poll file initial =
   Eio.Switch.run (fun sw ->
     let wake = Eio.Condition.create () in
     let notify () = if Option.is_some watch then Eio.Condition.broadcast wake in
@@ -126,17 +126,24 @@ let serve ~watch client ~sleep ~commands ~dashboard ~poll file initial =
     match dashboard with
     | None -> run ~report ~warn
     | Some relay ->
-      Dashboard.start ~runloop:(Option.is_some watch) relay ~sleep ~quit ~reload run)
+      Dashboard.start
+        ~ui_mgr
+        ~runloop:(Option.is_some watch)
+        relay
+        ~sleep
+        ~quit
+        ~reload
+        run)
 
 let system_thru ~watch client ~sleep =
   let commands =
     Router.{ connect = Midi.connect client; disconnect = Midi.disconnect client }
   in
-  serve ~watch client ~sleep ~commands ~dashboard:None ~poll:Fn.ignore
+  serve ~ui_mgr:None ~watch client ~sleep ~commands ~dashboard:None ~poll:Fn.ignore
 
 (* Only one consumer drains a relay. In plain mode the idle hook checks for send
-   failures. With a dashboard the refresh fiber also collects activity. *)
-let forward ~watch client ~plain ~sleep file initial =
+   failures. The router samples monitored activity for an interactive session. *)
+let forward ~ui_mgr ~watch client ~plain ~sleep file initial =
   let monitor = not plain in
   let open Or_error.Monad_infix in
   Midi.relay client ~monitor
@@ -146,12 +153,14 @@ let forward ~watch client ~plain ~sleep file initial =
   in
   let dashboard = Option.some_if monitor relay in
   let poll () = if not monitor then Result.iter_error (Midi.drain relay) ~f:warn in
-  serve ~watch client ~sleep ~commands ~dashboard ~poll file initial
+  serve ~ui_mgr ~watch client ~sleep ~commands ~dashboard ~poll file initial
 
-let start ~watch ~plain ~thru ~sleep file initial =
+let start ~ui_mgr ~watch ~plain ~thru ~sleep file initial =
   let with_client =
     if Option.is_some watch then Midi.with_client else Midi.with_watcher
   in
   with_client (fun client ->
-    let run = if thru then system_thru ~watch client else forward ~watch client ~plain in
+    let run =
+      if thru then system_thru ~watch client else forward ~ui_mgr ~watch client ~plain
+    in
     run ~sleep file initial)

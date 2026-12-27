@@ -139,7 +139,14 @@ let check_delays ~half delays =
 (* Use the first and last input pulse to estimate the period without assuming a fixed
    tempo. The return window extends by half a period on either side to include
    delayed boundary pulses. *)
-let analyze ~start ~stop input output =
+type observation =
+  { stats : report
+  ; validation : unit Or_error.t
+  ; pairs : (float * float) list
+  ; ambiguous : int
+  }
+
+let observe ~start ~stop input output =
   let src = List.filter input ~f:(fun t -> Float.(t >= start && t < stop)) in
   let pulses = List.length src in
   if pulses < 2
@@ -161,8 +168,7 @@ let analyze ~start ~stop input output =
       >>= fun () ->
       check_order "возврат" dst
       >>= fun () ->
-      check_delays ~half delays
-      >>= fun () ->
+      let outside d = Float.(d < 0. || d >= half) in
       (* Subtracting successive delays cancels timing variation already present at
          the controller. Take the magnitude before computing percentiles. *)
       let changes =
@@ -172,4 +178,14 @@ let analyze ~start ~stop input output =
       Or_error.map2
         (Statistics.summarize delays)
         (Statistics.summarize changes)
-        ~f:(fun latency jitter -> { pulses; bpm = 2500. /. period; latency; jitter })))
+        ~f:(fun latency jitter ->
+          { stats = { pulses; bpm = 2500. /. period; latency; jitter }
+          ; validation = check_delays ~half delays
+          ; pairs = List.zip_exn src dst
+          ; ambiguous = List.count delays ~f:outside
+          })))
+
+let analyze ~start ~stop input output =
+  let open Or_error.Monad_infix in
+  observe ~start ~stop input output
+  >>= fun window -> window.validation >>| fun () -> window.stats

@@ -67,6 +67,158 @@ ports. They cannot detect a pause common to both streams. The monitor
 allows 150 ms for trailing replies and buffers up to 500,000 relevant
 events per port. A failed baseline prevents CC transmission.
 
+## Runtime diagnostics
+
+In one terminal run `make run RUNLOOP=1 DIAG=1`. The start flag
+`--diagnostics` enables OCaml runtime events. Use the router PID shown
+at startup or the numeric prefix of its live `.events` file. In another
+terminal in the same project directory, run `make stress TRACE_PID=12345`
+with that PID. The CLI equivalent is `midipatch stress --trace-pid 12345`.
+Keep the router alive throughout. Both processes must use the same
+`OCAML_RUNTIME_EVENTS_DIR` if set. Tracing is optional and adds overhead.
+
+The external monitor drains the router rings every 100 ms. It aligns
+runtime timestamps with the midpoint of two runtime clock reads around
+a Mach clock sample. It reports selected minor, major and stop-the-world
+(STW) intervals per ring. Nested and concurrent intervals overlap.
+Do not sum them. Trace loss is cumulative since initial synchronization.
+Only completed spans can be matched.
+
+A diagnostic fiber requests a 10 ms sleep on the routing domain.
+Lateness includes timer granularity, OS scheduling and Eio dispatch.
+It does not measure the native MIDI thread's scheduling delay. For the
+five largest absolute Clock delays per window, the report lists spans
+intersecting the input-to-return interval. Durations describe whole
+spans in milliseconds. Timestamps are relative to the monitor origin.
+Coincidence cannot establish causation.
+
+Equal, ordered streams retain positional latency and jitter when a
+delay is negative or reaches half a period. The entire distribution
+is provisional. The command still fails and a rejected baseline still
+prevents transmission. Missing or unordered samples cannot support a
+positional report. The virtual probe's `--clocks` mode prints a temporary
+plan and emits two independent streams with deliberate outliers. This
+tests the analyzer without measuring actual relay performance.
+
+### Three-domain dashboard with tracing
+
+Passive runs at 180.45 BPM with the dedicated run loop, no scene
+requests and no injected CC. Each row excludes its 12-second baseline.
+All times are in milliseconds. No trace loss was reported.
+
+| Run | Pairs | p50 | p95 | p99 | Max | Jitter p95 | Wake lag p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 4331 | 0.6963 | 0.7879 | 0.8465 | 2.2301 | 0.1273 | 5.3083 |
+| 2 | 4330 | 0.7024 | 0.7902 | 0.8983 | 3.4176 | 0.1304 | 6.9415 |
+| 3 | 4331 | 0.7072 | 0.7977 | 0.9165 | 3.1653 | 0.1308 | 6.0207 |
+
+All 12,992 inputs matched. Five of the fifteen selected tails overlapped
+GC or STW activity, including the first run's maximum. The second and
+third maxima had no recorded overlap with either GC/STW or wake lag.
+These selected samples do not establish an excess over chance. The
+previous untraced 7.5432 ms outlier remains unexplained. The largest
+baseline delay was 5.9253 ms and overlapped a late routing fiber wake.
+
+### Terminal backpressure investigation
+
+Two 120-second runs at 180.45 BPM used the same run-loop observer,
+500 CC/s target, 40 scene requests and runtime tracing. Neither trace
+reported loss. Both runs had one ambiguous Clock pair and failed strict
+validation. Return counts matched and every test CC returned in order.
+
+| Mode | Clock | CC/s | Wake p99 (ms) | Wake max (ms) | Clock max (ms)* |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TUI / 3D | 8662 | 487.6 | 8.1905 | 2031.8328 | 9.4955 |
+| Plain | 8661 | 482.2 | 5.0050 | 15.6222 | 13.1490 |
+
+\* Positional estimates only. Both Clock peaks overlapped STW. Plain
+mode also changes domain placement and disables monitoring. The runs
+alone cannot identify why the dashboard stalled.
+
+With diagnostics enabled, `midipatch.prepare` times image construction.
+`midipatch.present` covers Notty encoding, synchronous output and flush.
+The monitor counts late wakes of at least 100 ms overlapping each stage.
+Only completed calls are visible.
+
+A temporary OCaml harness started a separate dashboard on an 80-row,
+240-column PTY. It sent 50 clear keys 40 ms apart. After startup the
+reader either drained continuously or paused for two seconds during
+redraws. Independent virtual Clock streams supplied timestamps only.
+
+| PTY reader | Prepare max (ms) | Present max (ms) | Wake max (ms) |
+| --- | ---: | ---: | ---: |
+| Continuous | 0.2337 | 1.3932 | 6.8693 |
+| Paused | 0.1569 | 2010.6984 | 2001.0333 |
+
+The sole wake over 100 ms overlapped presentation. No selected GC/STW
+phases were observed in that window. This reproduces a blocking path.
+The earlier hardware trace lacked frame markers, so the specific cause
+of its two-second delay remains unconfirmed.
+
+### Isolated terminal domain
+
+The same virtual fixture ran after moving terminal I/O to its own
+managed domain. The heartbeat stayed on the routing domain. These
+three-second windows exclude the initial one-second baseline.
+
+| Reader | Present max (ms) | Wake p99 (ms) | Wake max (ms) | Wakes ≥100 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Continuous | 0.6923 | 3.6295 | 4.8873 | 0 |
+| Paused for 2 s | 2004.5873 | 3.7280 | 7.3984 | 0 |
+| Paused with SIGHUP | 2004.8046 | 6.3796 | 7.7852 | 0 |
+
+For the reload check, the router opened a temporary FIFO at its config
+path. A waiting writer supplied the original plan before the terminal
+resumed. Starting the writer only after the signal produced a separate
+283.85 ms delay. A synchronous config read still blocks the router.
+
+The fixture emits deliberately ambiguous Clock pairs. It tests control
+responsiveness and cannot measure MIDI relay latency. Terminal keys and
+shutdown can still wait for a synchronous terminal write to finish.
+
+### Four-domain hardware load test
+
+The isolated dashboard ran alongside the routing domain, MIDI callback
+domain and native observer. The monitor measured Launchpad Pro MK3 input
+to Midihub USB A return with five downstream routes active. The editor
+reported no MIDI mappings. Oracle passed all 128 values of CC 119 on
+channel 16 unchanged to USB A. Receiver settings were confirmed separately.
+
+Start the router with `make run RUNLOOP=1 DIAG=1`. After checking that
+the receivers ignore the test CC, substitute the actual router PID
+for 12345 in the second terminal.
+
+```fish
+make stress TRACE_PID=12345 BASELINE=12 DURATION=120 RATE=500 \
+  SEND=1 RESPONSE_CHANNEL=8
+```
+
+At 180.45 BPM, all 8,662 Clock pulses passed strict matching. All
+57,778 CC messages returned in order (481.5 CC/s). The monitor paired
+40 channel 16 scene requests with 40 channel 8 responses by position.
+The PC timings exclude patch loading and audio latency.
+
+Latency and added jitter are in milliseconds. The baseline precedes the
+120-second load. Scene and tail windows are subsets of the loaded run.
+
+| Window | Pairs | p50 | p95 | p99 | Max | Jitter p95 | Jitter p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 866 | 0.6943 | 0.7832 | 0.8628 | 1.7835 | 0.1134 | 0.2300 |
+| Full load | 8662 | 0.6347 | 0.7644 | 0.9300 | 5.3541 | 0.2878 | 0.7186 |
+| During scenes | 1873 | 0.6329 | 0.7619 | 0.8745 | 5.3541 | 0.2689 | 0.5536 |
+| After scenes | 6102 | 0.6349 | 0.7631 | 0.9319 | 4.6255 | 0.2926 | 0.6930 |
+| PC response | 40 | 1.1110 | 1.4963 | 1.6965 | 1.6965 | — | — |
+
+The trace recorded 10,853 routing fiber wakes without event loss.
+Wake lateness was 2.5009 ms at p95, 5.2730 ms at p99 and 13.7577 ms
+at maximum. No wake was 100 ms late. Across 1,117 frames, preparation
+peaked at 4.9870 ms and presentation at 30.2555 ms.
+
+Clock pulse 1,254 overlapped STW activity on all four domains and a
+terminal write. The longest STW handler spanned 6.1643 ms. Concurrent
+intervals alone cannot identify the cause. This single run did not
+reproduce the two-second terminal stall used in the PTY experiment.
+
 ## Eio relay on hardware
 
 On 27 December 2026 the two-domain dashboard ran with CoreMIDI

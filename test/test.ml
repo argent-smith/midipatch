@@ -346,6 +346,17 @@ let () =
                   true
                   (Result.is_error
                      (Stress.analyze ~start:0. ~stop:40. [ 0.; 20. ] output))))
+        ; test "retain tentative latency and jitter" (fun () ->
+            let observe = Stress.observe ~start:0. ~stop:60. [ 0.; 20.; 40. ] in
+            let w = observe [ 1.; 30.; 41. ] |> Or_error.ok_exn in
+            Alcotest.(check int) "ambiguous" 1 w.ambiguous;
+            Alcotest.(check (float 0.001)) "max" 10. w.stats.latency.maximum;
+            Alcotest.(check (float 0.001)) "jitter" 9. w.stats.jitter.maximum;
+            expect_errors w.validation [ "#2" ];
+            List.iter
+              [ [ 1.; 41. ]; [ 1.; 1.; 41. ] ]
+              ~f:(fun xs ->
+                Alcotest.(check bool) "unpairable" true (Result.is_error (observe xs))))
         ; test "identify ambiguous clock samples" (fun () ->
             let analyze = Stress.analyze ~start:0. ~stop:60. in
             let input = [ 0.; 20.; 40. ] in

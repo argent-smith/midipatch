@@ -14,6 +14,7 @@
    base
    stdio
    cmdliner
+   runtime_events
    eio
    eio_main
    eio.unix

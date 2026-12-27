@@ -211,17 +211,26 @@ flowchart TB
     end
     subgraph D1["Managed domain"]
         Scope["Dashboard switch"] --> Router["Routing fiber"]
-        Scope --> Keys["Keyboard daemon"]
-        Scope --> Tick["Display daemon"]
-        Keys --> Flags["Stop and reload flags"]
+        Scope --> Collect["Sample activity"]
+        Flags["Stop and reload flags"]
         Flags --> Router
         Router --> Watch["Client run loop"]
     end
+    subgraph D2["Terminal domain"]
+        Keys["Keyboard"] --> Model["Local view state"]
+        Tick["Refresh"] --> Model
+        Model --> Output["Notty output"]
+    end
+    Scope -->|Domain manager| Keys
+    Keys --> Flags
     Main -->|Domain manager| Scope
     Router -->|Publish| Map["Atomic feed map"]
     Map -->|Snapshot| Read
     Send -->|After fan-out| Activity["Activity and error cells"]
-    Activity -->|Drain| Tick
+    Activity -->|Drain| Collect
+    Collect --> Batch["Atomic batch"]
+    Router --> Batch
+    Batch -->|Take| Tick
 ```
 
 [Main.launch](../bin/main.ml) selects the execution policy before creating
@@ -231,6 +240,7 @@ the client. This keeps creation and run-loop servicing together.
 let launch (mode, run) =
   Eio_main.run (fun env ->
     let sleep = Eio.Time.Mono.sleep (Eio.Stdenv.mono_clock env) in
+    let run = run ~mgr:(Eio.Stdenv.domain_mgr env) in
     match mode with
     | Main -> run ~sleep
     | Separate ->
@@ -239,7 +249,7 @@ let launch (mode, run) =
 
 | Mode | Control session | Packet delivery | Activity |
 | --- | --- | --- | --- |
-| TUI / 2D | Managed domain | Foreign callback on domain zero | Enabled |
+| TUI / 3D | Isolated router and TUI | Callback on domain zero | Enabled |
 | TUI / 1D | Initial domain | Same callback path | Enabled |
 | Plain | Initial domain | Same callback path | Disabled |
 | System Thru | Initial domain | Native Thru connection | Disabled |
@@ -249,27 +259,37 @@ terminal. `make run PLAIN=1` skips the dashboard. Redirected streams or an
 unsuitable terminal also select plain output. The legacy
 `start --system-thru` path uses native handles and bypasses the relay.
 
-[Dashboard.start](../bin/dashboard.ml) ties both daemon fibers to the
-lifetime of the calling routing fiber.
+[Dashboard.start](../bin/dashboard.ml) scopes the sampler and terminal
+to the routing session. The default configuration below creates a
+managed domain for the terminal. The comparison mode runs it locally.
 
 ```ocaml
-let start monitor ~sleep ~quit ~reload run =
+let start ~ui_mgr ~runloop monitor ~sleep ~quit ~reload run =
+  let box = Atomic.make empty in
+  let domains = (if Option.is_some ui_mgr then 3 else 1) + Bool.to_int runloop in
+  let display = terminal ~domains ~sleep ~quit ~reload box in
+  let launch () =
+    match ui_mgr with
+    | None -> display ()
+    | Some mgr -> Eio.Domain_manager.run mgr display
+  in
   Eio.Switch.run (fun sw ->
-    let t = create () in
-    let ui = Term.create ~dispose:false ~mouse:false ~bpaste:false () in
-    Eio.Switch.on_release sw (fun () -> Term.release ui);
-    Eio.Fiber.fork_daemon ~sw (fun () -> keys t ui ~quit ~reload);
-    Eio.Fiber.fork_daemon ~sw (fun () ->
-      tick ~sleep t ui monitor [] (Term.size ui));
-    run ~report:(report t ui) ~warn:(warn t))
+    Eio.Fiber.fork_daemon ~sw launch;
+    Eio.Fiber.fork_daemon ~sw (collect ~sleep box monitor);
+    run ~report:(report box) ~warn:(warn box))
 ```
 
-The keyboard fiber waits for descriptor readiness before reading. The
-display fiber sleeps for 100 ms between drains. It checks terminal size,
-history and log changes before repainting. The routing fiber has its own
-timer. Eio suspends the calling fiber during these waits. A synchronous
-file read, terminal write or native call can still occupy the domain.
-Two domains do not guarantee bounded latency or eliminate GC pauses.
+Only the router drains the relay. The terminal takes a batch with
+`Atomic.exchange` every 100 ms. A publication race retries the pure
+batch update without repeating the destructive drain. At most one
+route snapshot, ten frames and 100 warnings remain pending. A slow
+display can miss intermediate states. No rendered images accumulate.
+
+The terminal domain owns the model, keyboard decoder and Notty calls.
+A blocked write delays keyboard input and can delay joining the domain
+on exit. Process signals can still reach the routing fiber. Synchronous
+configuration reads and native calls can still delay routing.
+See the [PTY experiment](stress.md#isolated-terminal-domain).
 
 ## Notifications
 
@@ -416,17 +436,30 @@ persistent event log. [App.serve](../bin/app.ml) injects the boundary
 functions into a router that can also run against test doubles.
 
 ```ocaml
-let serve client ~sleep ~commands ~dashboard ~poll file initial =
+let serve ~ui_mgr ~watch client ~sleep ~commands ~dashboard ~poll file initial =
   Eio.Switch.run (fun sw ->
-    let quit, reload, stopped, pending = controls sw in
-    let wait () = next_event client ~sleep ~stopped ~pending ~poll file 10 in
+    let wake = Eio.Condition.create () in
+    let notify () = if Option.is_some watch then Eio.Condition.broadcast wake in
+    let quit, reload, stopped, pending = controls sw notify in
+    let wait =
+      match watch with
+      | None -> fun () -> next_event client ~sleep ~stopped ~pending ~poll file 10
+      | Some await -> event_wait sw ~sleep ~wake ~stopped ~pending ~poll file await
+    in
     let run ~report ~warn =
-      Router.serve ~snapshot:(snapshot client)
-        ~commands ~initial ~wait ~report ~warn
+      Router.serve ~snapshot:(snapshot client) ~commands ~initial ~wait ~report ~warn
     in
     match dashboard with
     | None -> run ~report ~warn
-    | Some relay -> Dashboard.start relay ~sleep ~quit ~reload run)
+    | Some relay ->
+      Dashboard.start
+        ~ui_mgr
+        ~runloop:(Option.is_some watch)
+        relay
+        ~sleep
+        ~quit
+        ~reload
+        run)
 ```
 
 | Argument | Responsibility | Failure behavior |
@@ -768,7 +801,7 @@ unnecessary reconnect from a legitimate replacement.
 | Parser or aliases | Missing or ambiguous names, cycles and fan-out |
 | Router ownership | Rollback, failed release, reload and cancellation |
 | Relay or packet layout | Fan-out, reconnects, order and callback lifetime |
-| UI or scheduler | Compare plain, one-domain and two-domain runs |
+| UI or scheduler | Compare plain, shared and isolated TUI runs |
 | Timing analysis | Tied timestamps, boundaries, PC counts and CC wrap |
 
 Run from the project root using the local switch.
@@ -816,11 +849,11 @@ single writer, which checks stop, reload, topology and maintenance in
 that order. The one-second tick drains plain-mode errors and allows
 failed reconciliation to retry. Healthy idle ticks skip enumeration.
 
-The dashboard still refreshes every 100 ms. Its domain also runs the
-routing fiber. With the dedicated observer the default interactive
-session uses three domains. The packet callback path is unchanged.
+The dedicated observer adds a fourth domain to the default interactive
+session. The terminal has its own scheduler. The packet callback path is unchanged.
 Shutdown disposes the relay client before signalling and waking the
 native loop and joining the observer domain.
 
-Physical hotplug, idle CPU use and Clock latency under load still
-need comparison against the default mode.
+The [four-domain hardware test](stress.md#four-domain-hardware-load-test)
+recorded 8,662 matched Clock pulses under CC and scene load. Physical
+hotplug and idle CPU use still need comparison against the default mode.

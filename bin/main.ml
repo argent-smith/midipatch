@@ -77,6 +77,11 @@ let runloop =
 let start =
   let open Term.Syntax in
   let+ file = config
+  and+ diagnostics =
+    Arg.(
+      value
+      & flag
+      & info [ "diagnostics" ] ~doc:"Trace runtime phases and routing fiber wake-up lag.")
   and+ runloop = runloop
   and+ plain = plain
   and+ thru = thru
@@ -86,11 +91,19 @@ let start =
   let run ~mgr ~sleep =
     let start ~sleep file initial =
       let route watch =
-        App.start ~watch ~plain:(not interactive) ~thru ~sleep file initial
+        App.start
+          ~ui_mgr:(Option.some_if (not single_domain) mgr)
+          ~watch
+          ~plain:(not interactive)
+          ~thru
+          ~sleep
+          file
+          initial
       in
-      if runloop
-      then Core_midi.Bridge.with_watcher mgr (fun await -> route (Some await))
-      else route None
+      Diagnostics.with_probe ~sleep diagnostics (fun () ->
+        if runloop
+        then Core_midi.Bridge.with_watcher mgr (fun await -> route (Some await))
+        else route None)
     in
     execute start file ~sleep
   in

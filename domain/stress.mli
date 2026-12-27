@@ -64,3 +64,21 @@ val check_controls : sent:int -> sample list -> unit Or_error.t
     timestamps on each side and delays from zero up to but excluding half a period.
     Ambiguous windows fail as a whole. *)
 val analyze : start:float -> stop:float -> float list -> float list -> report Or_error.t
+
+(** Positional statistics for equal, strictly ordered streams. [pairs] holds
+    input and return times. Treat all pairs as provisional when [ambiguous]
+    is nonzero. [validation] preserves the first strict failure. *)
+type observation =
+  { stats : report
+  ; validation : unit Or_error.t
+  ; pairs : (float * float) list
+  ; ambiguous : int
+  }
+
+(** [observe] retains suspect distributions without relaxing [analyze]. *)
+val observe
+  :  start:float
+  -> stop:float
+  -> float list
+  -> float list
+  -> observation Or_error.t

@@ -14,13 +14,18 @@ let show label (s : Statistics.t) =
     s.p99
     s.maximum
 
-let report label ~start ~stop input output =
+let report trace label ~start ~stop input output =
   let open Or_error.Monad_infix in
-  Stress.analyze ~start ~stop input output
-  >>| fun r ->
+  Stress.observe ~start ~stop input output
+  >>= fun window ->
+  let r = window.stats in
+  if window.ambiguous > 0
+  then Stdio.printf "Предварительно по порядку, неоднозначных пар %d\n%!" window.ambiguous;
   Stdio.printf "%s: %.2f BPM, Clock %d/%d\n" label r.bpm r.pulses r.pulses;
   show "Задержка" r.latency;
-  show "Добавленный джиттер" r.jitter
+  show "Добавленный джиттер" r.jitter;
+  Option.iter trace ~f:(fun t -> Diagnostics.report t ~start ~stop window.pairs);
+  window.validation
 
 (* Schedule against the capture clock in milliseconds. If a wake-up is late, allow
    partial catch-up but leave at least a quarter period after the last send
@@ -44,7 +49,7 @@ let generate ~sleep monitor send ~rate ~start ~stop =
 (* Compute the full window and optional scene windows independently. Keep the tail
    separate to expose timing after the last request while CC generation is still
    active. *)
-let inspect monitor ~start ~stop ~sent ~response_channel =
+let inspect trace monitor ~start ~stop ~sent ~response_channel =
   let open Or_error.Monad_infix in
   Traffic.read monitor
   >>= fun (source, hub) ->
@@ -55,12 +60,13 @@ let inspect monitor ~start ~stop ~sent ~response_channel =
     |> List.filter ~f:(fun t -> Float.(t >= start && t < stop))
   in
   Stdio.printf "PC на канале 16: %d\n%!" (List.length pcs);
-  let full = report "Замер" ~start ~stop input output in
+  let full = report trace "Замер" ~start ~stop input output in
   let scenes =
     if List.length pcs < 2
     then Ok ()
     else
       report
+        trace
         "Серия PC"
         ~start:(Float.max start (List.hd_exn pcs -. 100.))
         ~stop:(Float.min stop (List.last_exn pcs +. 200.))
@@ -81,7 +87,14 @@ let inspect monitor ~start ~stop ~sent ~response_channel =
     Option.value_map (List.last pcs) ~default:(Ok ()) ~f:(fun last ->
       if Float.(stop -. last < 3000.)
       then Ok ()
-      else report "После серии PC" ~start:(last +. 500.) ~stop:(stop -. 100.) input output)
+      else
+        report
+          trace
+          "После серии PC"
+          ~start:(last +. 500.)
+          ~stop:(stop -. 100.)
+          input
+          output)
   in
   let controls =
     Option.value_map sent ~default:(Ok ()) ~f:(fun sent ->
@@ -100,7 +113,7 @@ let inspect monitor ~start ~stop ~sent ~response_channel =
 
 (* Wait briefly after the baseline boundary for in-flight replies. Timestamps
    determine membership in the measured interval. *)
-let background ~sleep monitor seconds =
+let background trace ~sleep monitor seconds =
   let open Or_error.Monad_infix in
   let start = Traffic.now monitor in
   sleep (Float.of_int seconds);
@@ -108,13 +121,13 @@ let background ~sleep monitor seconds =
   sleep 0.1;
   Traffic.read monitor
   >>= fun (source, hub) ->
-  report "Фон" ~start ~stop (Stress.clocks source) (Stress.clocks hub)
+  report trace "Фон" ~start ~stop (Stress.clocks source) (Stress.clocks hub)
 
 (* Keep capturing for another 150 ms after the send deadline. The response and CC
    checks include late arrivals, while Clock analysis uses the original window. *)
-let measure ~sleep monitor ~duration ~rate ~response_channel sender =
+let measure trace ~sleep monitor ~duration ~rate ~response_channel sender =
   Stdio.printf
-    "%s. Замер %d с. Переключайте сцены сейчас.\n%!"
+    "%s. Замер %d с.\n%!"
     (if Option.is_some sender then "CC 119, канал 16" else "Без отправки CC")
     duration;
   let start = Traffic.now monitor in
@@ -127,11 +140,12 @@ let measure ~sleep monitor ~duration ~rate ~response_channel sender =
     | Some emit -> Some (generate ~sleep monitor emit ~rate ~start ~stop)
   in
   sleep 0.15;
-  inspect monitor ~start ~stop ~sent ~response_channel
+  inspect trace monitor ~start ~stop ~sent ~response_channel
 
 (* Keep the three integer settings distinct across the parse/run boundary. *)
 type options =
   { file : string
+  ; pid : int option
   ; baseline : int
   ; duration : int
   ; rate : int
@@ -141,7 +155,7 @@ type options =
 
 (* Validate the path and the passive baseline before opening a sender. Leave the
    output port unopened unless the operator requested transmission. *)
-let run { file; baseline; duration; rate; send; response_channel } ~sleep =
+let run { file; pid; baseline; duration; rate; send; response_channel } ~sleep =
   let open Or_error.Monad_infix in
   (if Option.exists response_channel ~f:(fun n -> n < 1 || n > 16)
    then Or_error.error_string "response-channel: 1–16"
@@ -156,10 +170,15 @@ let run { file; baseline; duration; rate; send; response_channel } ~sleep =
     edge.destination
     baseline;
   Traffic.with_monitor edge (fun monitor ->
-    background ~sleep monitor baseline
-    >>= fun () ->
-    (if send then Or_error.map (Traffic.sender monitor) ~f:Option.some else Ok None)
-    >>= measure ~sleep monitor ~duration ~rate ~response_channel)
+    Diagnostics.with_trace
+      ~sleep
+      ~clock:(fun () -> Traffic.now monitor)
+      pid
+      (fun trace ->
+         background trace ~sleep monitor baseline
+         >>= fun () ->
+         (if send then Or_error.map (Traffic.sender monitor) ~f:Option.some else Ok None)
+         >>= measure trace ~sleep monitor ~duration ~rate ~response_channel))
 
 let integer name default doc =
   Arg.(value & opt int default & info [ name ] ~docv:"N" ~doc)
@@ -189,9 +208,17 @@ let send =
 let term config =
   let open Term.Syntax in
   let+ file = config
+  and+ pid =
+    Arg.(
+      value
+      & opt (some int) None
+      & info
+          [ "trace-pid" ]
+          ~docv:"PID"
+          ~doc:"Correlate Clock with a local router started with --diagnostics.")
   and+ baseline = baseline
   and+ duration = duration
   and+ rate = rate
   and+ send = send
   and+ response_channel = response_channel in
-  run { file; baseline; duration; rate; send; response_channel }
+  run { file; pid; baseline; duration; rate; send; response_channel }

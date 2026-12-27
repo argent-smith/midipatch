@@ -1,5 +1,4 @@
-(** Share display state between cooperative input, rendering and routing fibers on
-    one domain. *)
+(** The terminal owns its model. Only the routing domain touches the relay. *)
 
 open Base
 open Dashboard_model
@@ -13,11 +12,9 @@ let available () =
 
 module Term = Notty_unix.Term
 
-let draw t ui = Term.image ui (Dashboard_view.draw t (Term.size ui))
-
-let report t ui routes =
-  update_routes t routes;
-  draw t ui
+let draw t ui =
+  let image = Diagnostics.time Prepare (fun () -> Dashboard_view.draw t (Term.size ui)) in
+  Diagnostics.time Present (fun () -> Term.image ui image)
 
 let execute t ~quit ~reload = function
   | "q" | "quit" -> quit ()
@@ -99,31 +96,78 @@ let keys t ui ~quit ~reload =
   in
   read ()
 
-let refresh t monitor =
-  Stdlib.Result.fold (Midi.drain monitor) ~ok:(sample t) ~error:(warn t)
+(** The router never waits for a renderer. Bound the unread activity to
+    one history window and warnings to the console capacity. *)
+type batch =
+  { routes : Patch_domain.Plan.routes option
+  ; frames : (int * Patch_domain.Activity.t) list list
+  ; warnings : string list
+  }
 
-(* Drain every 100 ms. Compare history by value and the immutable log by identity so
-   an idle terminal need only redraw on resize or changed content. *)
-let rec tick ~sleep t ui monitor last_log size =
+let empty = { routes = None; frames = []; warnings = [] }
+
+(* The consumer may take the current batch during an update. Retry the
+   pure update only, never the destructive relay drain. *)
+let rec publish box update =
+  let before = Atomic.get box in
+  if not (Atomic.compare_and_set box before (update before)) then publish box update
+
+let report box routes = publish box (fun b -> { b with routes = Some routes })
+
+let warn box error =
+  let message = Error.to_string_hum error in
+  publish box (fun b -> { b with warnings = message :: List.take b.warnings 99 })
+
+let rec collect ~sleep box monitor () =
   sleep 0.1;
-  let previous = t.history in
-  refresh t monitor;
+  let append frame =
+    publish box (fun b -> { b with frames = frame :: List.take b.frames 9 })
+  in
+  Stdlib.Result.fold (Midi.drain monitor) ~ok:append ~error:(warn box);
+  collect ~sleep box monitor ()
+
+let consume t box =
+  let batch = Atomic.exchange box empty in
+  Option.iter batch.routes ~f:(update_routes t);
+  List.iter (List.rev batch.frames) ~f:(sample t);
+  List.iter (List.rev batch.warnings) ~f:(log t Warning);
+  Option.is_some batch.routes
+
+(** Read the newest batch at each refresh. No queued terminal images
+    need replaying after a slow write. *)
+let rec tick ~sleep t ui box size () =
+  sleep 0.1;
+  let previous = t.history
+  and last_log = t.log in
+  let routes_changed = consume t box in
   let next = Term.size ui in
   let unchanged =
-    phys_equal last_log t.log
+    (not routes_changed)
+    && phys_equal last_log t.log
     && [%equal: int * int] size next
     && Map.equal (List.equal Patch_domain.Activity.equal) previous t.history
   in
   if not unchanged then draw t ui;
-  tick ~sleep t ui monitor t.log next
+  tick ~sleep t ui box next ()
 
-(* The routing fiber determines session lifetime. Its two daemon siblings are
-   cancelled before the switch releases the terminal. *)
-let start ~runloop monitor ~sleep ~quit ~reload run =
+let terminal ~domains ~sleep ~quit ~reload box () =
   Eio.Switch.run (fun sw ->
-    let t = create ~runloop in
+    let t = create ~domains in
     let ui = Term.create ~dispose:false ~mouse:false ~bpaste:false () in
     Eio.Switch.on_release sw (fun () -> Term.release ui);
-    Eio.Fiber.fork_daemon ~sw (fun () -> keys t ui ~quit ~reload);
-    Eio.Fiber.fork_daemon ~sw (fun () -> tick ~sleep t ui monitor [] (Term.size ui));
-    run ~report:(report t ui) ~warn:(warn t))
+    Eio.Fiber.fork_daemon ~sw (tick ~sleep t ui box (Term.size ui));
+    keys t ui ~quit ~reload)
+
+let start ~ui_mgr ~runloop monitor ~sleep ~quit ~reload run =
+  let box = Atomic.make empty in
+  let domains = (if Option.is_some ui_mgr then 3 else 1) + Bool.to_int runloop in
+  let display = terminal ~domains ~sleep ~quit ~reload box in
+  let launch () =
+    match ui_mgr with
+    | None -> display ()
+    | Some mgr -> Eio.Domain_manager.run mgr display
+  in
+  Eio.Switch.run (fun sw ->
+    Eio.Fiber.fork_daemon ~sw launch;
+    Eio.Fiber.fork_daemon ~sw (collect ~sleep box monitor);
+    run ~report:(report box) ~warn:(warn box))

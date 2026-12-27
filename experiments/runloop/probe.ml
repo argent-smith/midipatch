@@ -188,9 +188,41 @@ let pair env =
     cycle client;
     cycle client)
 
+(** Synthetic clocks from two unique virtual sources. The second stream
+    simulates a return. It is not a measurement of relay performance. *)
+let clocks env =
+  let sleep = Eio.Time.sleep (Eio.Stdenv.clock env) in
+  let prefix = Printf.sprintf "MP-Diag-%Ld" (B.timestamp ()) in
+  let absolute =
+    Ctypes.(Foreign.foreign "mach_absolute_time" (void @-> returning uint64_t))
+  in
+  let packet = Ctypes.(allocate_n char ~count:512 |> to_voidp) in
+  let pulse id =
+    let size = Unsigned.Size_t.of_int in
+    let pos = B.start_packet packet in
+    if Ctypes.is_null (B.add_packet packet (size 512) pos (absolute ()) (size 1) "\xF8")
+    then failwith "MIDIPacketListAdd";
+    B.check "MIDIReceived" (B.inject id packet)
+  in
+  Native.with_client "midipatch trace fixture" None (fun client ->
+    let src = B.endpoint client (prefix ^ "-a") B.make_src in
+    let dst = B.endpoint client (prefix ^ "-b") B.make_src in
+    Stdio.printf
+      {|{"devices":{"a":"%s-a","b":"%s-b"},"routes":[{"from":"a","to":["b"]}]}
+%!|}
+      prefix
+      prefix;
+    for i = 1 to 350 do
+      pulse src;
+      sleep (if i % 120 = 0 then 0.014 else 0.001);
+      pulse dst;
+      sleep 0.019
+    done)
+
 let execute mode cycles () =
   Eio_main.run (fun env ->
     match mode with
+    | `Clocks -> clocks env
     | `Pair -> pair env
     | `Cancel -> cancel env
     | `Burst -> burst env
@@ -207,7 +239,9 @@ let term =
       value
       & vflag
           `Event
-          [ ( `Pair
+          [ ( `Clocks
+            , info [ "clocks" ] ~doc:"Simulate two virtual Clock streams with outliers." )
+          ; ( `Pair
             , info
                 [ "pair" ]
                 ~doc:"Print a temporary JSON plan and cycle its two virtual ports twice."

@@ -115,17 +115,17 @@ with the new configuration.
 ## Live dashboard
 
 In an interactive terminal, `make run` opens a Notty dashboard.
-The default mode (`TUI / 2D`) uses Eio's domain manager to run the
-router, keyboard reader and display refresh as three fibers on a second
-OCaml domain. The two UI fibers stop when routing ends. The terminal
-and signal handlers are restored on exit, including cancellation.
+The default mode (`TUI / 3D`) gives routing and terminal I/O separate
+managed domains. The router samples activity every 100 ms. A blocked
+terminal can delay keyboard input and final shutdown. The router keeps
+processing topology events and signals while the display is blocked.
 Ctypes registers incoming MIDI threads on the main domain. They forward
 packets using an atomic snapshot of the routing table. The dashboard
 reads activity counters without blocking the forwarding thread on I/O.
 
 Use `make run RUNLOOP=1` or `midipatch start --runloop` to try the
 [dedicated notification domain](docs/architecture.md#experimental-run-loop).
-This adds one domain (`TUI / 3D` with the default dashboard). The packet
+This adds one domain (`TUI / 4D` with the default dashboard). The packet
 relay and your JSON plan stay the same. Omit the flag to revert.
 
 Use `make run SINGLE_DOMAIN=1` or `midipatch start --single-domain` to

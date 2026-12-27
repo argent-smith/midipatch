@@ -39,13 +39,13 @@ devices benchmark:
 	@$(MIDIPATCH) $@
 
 start:
-	@$(MIDIPATCH) start -c "$(CONFIG)" $(if $(filter 1,$(RUNLOOP)),--runloop) $(if $(filter 1,$(PLAIN)),--plain) $(if $(filter 1,$(SINGLE_DOMAIN)),--single-domain)
+	@$(MIDIPATCH) start $(if $(filter 1,$(DIAG)),--diagnostics) -c "$(CONFIG)" $(if $(filter 1,$(RUNLOOP)),--runloop) $(if $(filter 1,$(PLAIN)),--plain) $(if $(filter 1,$(SINGLE_DOMAIN)),--single-domain)
 
 check routes:
 	@$(MIDIPATCH) $@ -c "$(CONFIG)"
 
 stress:
-	@$(MIDIPATCH) stress -c "$(CONFIG)" --baseline "$(BASELINE)" \
+	@$(MIDIPATCH) stress $(if $(TRACE_PID),--trace-pid "$(TRACE_PID)") -c "$(CONFIG)" --baseline "$(BASELINE)" \
 	  --duration "$(DURATION)" --rate "$(RATE)" \
 	  $(if $(filter 1,$(SEND)),--send) \
 	  $(if $(RESPONSE_CHANNEL),--response-channel "$(RESPONSE_CHANNEL)")
@@ -68,7 +68,7 @@ targets:
 	  'make devices   List CoreMIDI ports' \
 	  'make check     Validate the configuration offline' \
 	  'make routes    Check port availability without connecting' \
-	  'make run       Start routing (RUNLOOP=1 for events, PLAIN=1 for logs, SINGLE_DOMAIN=1 for shared TUI)' \
+	  'make run       Start routing (DIAG=1 for tracing, RUNLOOP=1 for events, PLAIN=1 for logs, SINGLE_DOMAIN=1 for shared TUI)' \
 	  'make benchmark Run the virtual MIDI benchmark' \
-	  'make stress    Measure Clock (SEND=1 sends CC 119 on channel 16)' \
+	  'make stress    Measure Clock (TRACE_PID=PID for diagnostics, SEND=1 sends CC 119 on channel 16)' \
 	  'Override config/routes.json with CONFIG=path for check, routes, run and stress.'

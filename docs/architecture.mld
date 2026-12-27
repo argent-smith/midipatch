@@ -167,21 +167,18 @@ connections and retries. A notification alone never disconnects a route.
 {1 Domains and resource lifetime}
 
 [Main.launch] runs the job inside [Eio_main.run]. In the default interactive
-mode, [Eio.Domain_manager.run] moves client creation, control and rendering
-together onto a managed domain. Foreign MIDI threads enter OCaml on domain
-zero. In [--single-domain] mode the application uses the initial domain.
-[--plain] skips the dashboard and activity counters.
+mode, [Eio.Domain_manager.run] isolates routing and terminal I/O in
+separate managed domains. Foreign MIDI threads enter OCaml on domain
+zero. [--single-domain] keeps the router and UI on the initial domain.
+[--plain] skips the dashboard and activity counters. [--runloop] adds
+a separate native observer domain in each mode.
 
-[Dashboard.start] keeps routing in the calling fiber. Two daemon fibers wait
-for keyboard input and sample the display every 100 ms respectively.
-The keyboard waits on readiness before reading. The timer suspends its own
-fiber. Synchronous configuration reads, rendering and native calls can still
-occupy the domain. The two UI fibers stop when routing ends. Switch release
-restores the terminal and the outer switch restores signal handlers.
-[Router.serve] and [Session.scoped] also use finalizers for exception and
-cancellation paths. The current design still services native notifications
-periodically. A fully event-driven bridge would need to preserve the creating
-thread's run-loop requirements.
+[Dashboard.start] keeps routing and activity collection together. Every
+100 ms the terminal consumes an atomic batch containing the latest routes,
+up to ten samples and up to 100 warnings. Only this domain handles keys
+and renders frames. A slow terminal can delay input and terminal cleanup.
+[Router.serve] releases routes before the dashboard switch joins the
+terminal. [Session.scoped] finalizes the client on exit.
 
 {1 Choosing a library}
 
@@ -203,7 +200,7 @@ cancellation independently of the choice of collections and error types.
   builds a string in memory. The interactive dashboard renders Notty images.
   Stdio calls are ordinary synchronous output operations.
 - Use explicit [Stdlib] paths for runtime or representation details such as
-  [Stdlib.Sys.signal], [Stdlib.Domain.is_main_domain] and
+  [Stdlib.Sys.signal] and
   [Stdlib.String.get_int64_ne]. [Atomic] is the OCaml runtime primitive for
   exchanging snapshots and flags. [Unix] supplies terminal and descriptor
   operations. The standalone documentation generator uses the standard

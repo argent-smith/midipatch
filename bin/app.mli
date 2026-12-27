@@ -14,12 +14,13 @@ val devices : unit -> unit Or_error.t
     offline endpoint is a reportable state. *)
 val routes : Plan.t -> unit Or_error.t
 
-(** [start ~watch ~plain ~thru ~sleep file initial] runs [initial] until a stop request.
-    [watch] supplies the optional dedicated topology waiter. Reloads read [file]. [thru] selects legacy system connections and disables the
+(** [start ~ui_mgr ~watch ~plain ~thru ~sleep file initial] runs [initial] until a stop request.
+    [ui_mgr] isolates the terminal when present. [watch] supplies the optional dedicated topology waiter. Reloads read [file]. [thru] selects legacy system connections and disables the
     dashboard. Otherwise [plain] disables monitoring and uses text logs. [sleep]
     suspends the calling fiber for a duration in seconds. *)
 val start
-  :  watch:(unit -> unit) option
+  :  ui_mgr:_ Eio.Domain_manager.t option
+  -> watch:(unit -> unit) option
   -> plain:bool
   -> thru:bool
   -> sleep:(float -> unit)
