@@ -96,9 +96,10 @@ validates the example without touching your local configuration.
 
 The router runs in the foreground. Ctrl+C or SIGTERM closes connections.
 The router takes an initial port snapshot and subscribes to CoreMIDI
-notifications. An Eio fiber services the client thread's Core Foundation
-run loop every 100 ms. Pending changes are combined into a single refresh. Idle
-ticks do not enumerate ports. A manual reload also refreshes the snapshot.
+notifications. The interactive dashboard uses a dedicated observer.
+The polling fallback pumps the client run loop every 100 ms. Both
+coalesce pending changes and skip enumeration on healthy idle ticks.
+A manual reload also refreshes the snapshot.
 After a failed refresh, the router retries on the next change or after
 about a second. If startup fails, it closes connections already created.
 
@@ -115,7 +116,7 @@ with the new configuration.
 ## Live dashboard
 
 In an interactive terminal, `make run` opens a Notty dashboard.
-The default mode (`TUI / 3D`) gives routing and terminal I/O separate
+The default mode (`TUI / 4D`) gives routing and terminal I/O separate
 managed domains. The router samples activity every 100 ms. A blocked
 terminal can delay keyboard input and final shutdown. The router keeps
 processing topology events and signals while the display is blocked.
@@ -123,10 +124,11 @@ Ctypes registers incoming MIDI threads on the main domain. They forward
 packets using an atomic snapshot of the routing table. The dashboard
 reads activity counters without blocking the forwarding thread on I/O.
 
-Use `make run RUNLOOP=1` or `midipatch start --runloop` to try the
-[dedicated notification domain](docs/architecture.md#experimental-run-loop).
-This adds one domain (`TUI / 4D` with the default dashboard). The packet
-relay and your JSON plan stay the same. Omit the flag to revert.
+The [dedicated notification domain](docs/architecture.md#native-run-loop)
+is enabled by default for the multi-domain dashboard. Use
+`make run RUNLOOP=0` or `midipatch start --no-runloop` for `TUI / 3D`.
+Plain, redirected, single-domain and system Thru modes keep polling by
+default. Set `RUNLOOP=1` or pass `--runloop` to force the observer.
 
 Use `make run SINGLE_DOMAIN=1` or `midipatch start --single-domain` to
 compare against the shared-domain dashboard (`TUI / 1D`).

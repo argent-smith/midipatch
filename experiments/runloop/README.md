@@ -3,7 +3,8 @@
 This macOS experiment replaces the 100 ms topology check with a blocking
 Core Foundation run loop in its own OCaml domain. A single Eio consumer
 waits for a signal and checks a fresh list of endpoint references.
-The router shares this implementation through its optional `--runloop` mode.
+The multi-domain dashboard uses this observer by default. Pass
+`--no-runloop` to compare with the polling fallback.
 
 ## Reproduce
 
@@ -135,7 +136,7 @@ The existing router can continue consuming `Router.Changed`. The bridge
 does not identify the changed endpoint. Unrelated topology changes can
 also wake the consumer, so every observation checks the expected ID.
 
-The experimental router wakes on quit, reload and topology changes.
+The observer-based router wakes on quit, reload and topology changes.
 A separate one-second tick handles retries and plain-mode errors. The
 additional domain has a cost that needs measurement with the TUI and
 live traffic. This prototype does not test packet latency, physical USB

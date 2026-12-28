@@ -71,8 +71,19 @@ let configured name doc f =
 let runloop =
   Arg.(
     value
-    & flag
-    & info [ "runloop" ] ~doc:"Experimental dedicated CoreMIDI notification domain.")
+    & vflag
+        None
+        [ ( Some true
+          , info
+              [ "runloop" ]
+              ~doc:
+                "Use a dedicated notification domain (default for the multi-domain \
+                 dashboard)." )
+        ; ( Some false
+          , info
+              [ "no-runloop" ]
+              ~doc:"Pump CoreMIDI notifications on the router domain every 100 ms." )
+        ])
 
 let start =
   let open Term.Syntax in
@@ -87,7 +98,9 @@ let start =
   and+ thru = thru
   and+ single_domain = single_domain in
   let interactive = (not (plain || thru)) && Dashboard.available () in
-  let mode = if interactive && not single_domain then Separate else Main in
+  let separate = interactive && not single_domain in
+  let mode = if separate then Separate else Main in
+  let runloop = Option.value runloop ~default:separate in
   let run ~mgr ~sleep =
     let start ~sleep file initial =
       let route watch =

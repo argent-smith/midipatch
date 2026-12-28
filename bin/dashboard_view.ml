@@ -94,7 +94,7 @@ let layout t w h =
 
 (** Prepend a positioned image to the layers of the current frame. Later additions
     appear on top. *)
-let put ctx y x image = ctx := I.pad ~l:x ~t:y image :: !ctx
+let put = Screen.put
 
 (** Place a sanitized label at a row and column. *)
 let write ctx y x style s = put ctx y x (text style s)
@@ -149,9 +149,10 @@ let activity ctx { meters; graph; _ } y (history : Activity.t list) =
   then
     write
       y
-      (meters + 30 - List.length history)
+      (meters + 20)
       accent
-      (String.concat (List.rev_map history ~f:volume))
+      (String.make (10 - List.length history) ' '
+       ^ String.concat (List.rev_map history ~f:volume))
 
 (** Only ready routes show source activity. Missing endpoints use the meter area for
     a diagnostic. *)
@@ -194,10 +195,10 @@ let console ctx { w; h; rows; _ } t =
   | Some s -> write (h - 1) 1 accent (": " ^ s ^ "▏")
   | None -> write (h - 1) 1 quiet "↑↓ пути  r обновить  : команда  c очистить  q выход"
 
-(** [draw state (width, height)] composes one image. A small terminal gets a size
+(** [draw state (width, height)] composes one frame. A small terminal gets a size
     hint instead of a partially clipped table. *)
 let draw t (w, h) =
-  let ctx = ref [] in
+  let ctx = Screen.create (w, h) in
   if w < 56 || h < 9
   then write ctx 0 0 amber "midipatch   ≥ 56 × 9   q выход"
   else (
@@ -207,4 +208,4 @@ let draw t (w, h) =
     List.take (List.drop t.routes l.offset) l.rows
     |> List.iteri ~f:(route ctx l t.history);
     console ctx l t);
-  I.zcat !ctx
+  ctx

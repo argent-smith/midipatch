@@ -12,9 +12,24 @@ let available () =
 
 module Term = Notty_unix.Term
 
+type terminal =
+  { term : Term.t
+  ; mutable previous : Screen.t option
+  }
+
+let size ui = Term.size ui.term
+
+let present ui frame =
+  let output = Screen.diff ui.previous frame in
+  if not (String.is_empty output)
+  then (
+    Stdio.Out_channel.output_string Stdio.stdout output;
+    Stdio.Out_channel.flush Stdio.stdout);
+  ui.previous <- Some frame
+
 let draw t ui =
-  let image = Diagnostics.time Prepare (fun () -> Dashboard_view.draw t (Term.size ui)) in
-  Diagnostics.time Present (fun () -> Term.image ui image)
+  let frame = Diagnostics.time Prepare (fun () -> Dashboard_view.draw t (size ui)) in
+  Diagnostics.time Present (fun () -> present ui frame)
 
 let execute t ~quit ~reload = function
   | "q" | "quit" -> quit ()
@@ -59,7 +74,7 @@ let handle t ui execute = function
     execute s
   | Edit input -> t.command <- input
   | Scroll delta ->
-    let rows = Dashboard_view.capacity (snd (Term.size ui)) in
+    let rows = Dashboard_view.capacity (snd (size ui)) in
     let last = List.length t.routes - rows in
     t.offset <- Int.max 0 (Int.min (t.offset + delta) last)
   | Ignore -> ()
@@ -135,16 +150,17 @@ let consume t box =
 
 (** Read the newest batch at each refresh. No queued terminal images
     need replaying after a slow write. *)
-let rec tick ~sleep t ui box size () =
+let rec tick ~sleep t ui box last_size () =
   sleep 0.1;
   let previous = t.history
   and last_log = t.log in
   let routes_changed = consume t box in
-  let next = Term.size ui in
+  let next = size ui in
   let unchanged =
-    (not routes_changed)
+    Option.is_some ui.previous
+    && (not routes_changed)
     && phys_equal last_log t.log
-    && [%equal: int * int] size next
+    && [%equal: int * int] last_size next
     && Map.equal (List.equal Patch_domain.Activity.equal) previous t.history
   in
   if not unchanged then draw t ui;
@@ -153,9 +169,10 @@ let rec tick ~sleep t ui box size () =
 let terminal ~domains ~sleep ~quit ~reload box () =
   Eio.Switch.run (fun sw ->
     let t = create ~domains in
-    let ui = Term.create ~dispose:false ~mouse:false ~bpaste:false () in
-    Eio.Switch.on_release sw (fun () -> Term.release ui);
-    Eio.Fiber.fork_daemon ~sw (tick ~sleep t ui box (Term.size ui));
+    let term = Term.create ~dispose:false ~mouse:false ~bpaste:false () in
+    Eio.Switch.on_release sw (fun () -> Term.release term);
+    let ui = { term; previous = None } in
+    Eio.Fiber.fork_daemon ~sw (tick ~sleep t ui box (size ui));
     keys t ui ~quit ~reload)
 
 let start ~ui_mgr ~runloop monitor ~sleep ~quit ~reload run =

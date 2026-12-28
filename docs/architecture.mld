@@ -23,6 +23,10 @@ Configuration order is used for reporting and does not guarantee send order.
 
 {1 From a device notification to a routing decision}
 
+The default four-domain dashboard uses [App.event_wait]. A dedicated
+Core Foundation domain signals Eio on topology changes. The walkthrough
+below covers the polling fallback selected with [--no-runloop].
+
 {2 What produces a router event?}
 
 A note, a Clock pulse or a program change travels along the packet path
@@ -146,7 +150,8 @@ connections and retries. A notification alone never disconnects a route.
 
 + [App.controls] turns SIGHUP or the reload key into a pending flag. Repeated
   requests coalesce. SIGINT, SIGTERM and quit set a separate stop flag.
-+ [App.next_event] sleeps for 100 ms using the injected monotonic Eio clock.
++ The default dashboard wakes [App.event_wait] on control requests.
+  With polling, [App.next_event] sleeps for 100 ms on the Eio clock.
   It checks stop, reload and topology changes in that order. [Client.changed]
   pumps the Core Foundation run loop on the client thread and consumes the
   notification flag. No full port scan is needed on a healthy idle tick.
@@ -170,8 +175,8 @@ connections and retries. A notification alone never disconnects a route.
 mode, [Eio.Domain_manager.run] isolates routing and terminal I/O in
 separate managed domains. Foreign MIDI threads enter OCaml on domain
 zero. [--single-domain] keeps the router and UI on the initial domain.
-[--plain] skips the dashboard and activity counters. [--runloop] adds
-a separate native observer domain in each mode.
+[--plain] skips the dashboard and activity counters. The multi-domain dashboard enables
+the observer by default. [--runloop] enables it in other modes.
 
 [Dashboard.start] keeps routing and activity collection together. Every
 100 ms the terminal consumes an atomic batch containing the latest routes,

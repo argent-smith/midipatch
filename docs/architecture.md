@@ -23,7 +23,7 @@ assume the surrounding modules and local bindings.
 | What survives a failed reload? | [Reconciliation](#reconciliation) |
 | Why mix Base and Stdlib? | [Library choices](#library-choices) |
 | What was measured? | [Measurement boundaries](#measurement-boundaries) |
-| How do I enable native notifications? | [Experimental run loop](#experimental-run-loop) |
+| How do notifications wake Eio? | [Native run loop](#native-run-loop) |
 
 ## A routing example
 
@@ -214,7 +214,9 @@ flowchart TB
         Scope --> Collect["Sample activity"]
         Flags["Stop and reload flags"]
         Flags --> Router
-        Router --> Watch["Client run loop"]
+    end
+    subgraph Observer["Notification domain"]
+        Watch["CFRunLoop"] -->|Topology change| Flags
     end
     subgraph D2["Terminal domain"]
         Keys["Keyboard"] --> Model["Local view state"]
@@ -249,11 +251,13 @@ let launch (mode, run) =
 
 | Mode | Control session | Packet delivery | Activity |
 | --- | --- | --- | --- |
+| TUI / 4D (default) | Router, UI, observer | Callback on domain zero | Enabled |
 | TUI / 3D | Isolated router and TUI | Callback on domain zero | Enabled |
 | TUI / 1D | Initial domain | Same callback path | Enabled |
 | Plain | Initial domain | Same callback path | Disabled |
 | System Thru | Initial domain | Native Thru connection | Disabled |
 
+`make run RUNLOOP=0` selects the three-domain dashboard.
 `make run SINGLE_DOMAIN=1` selects the comparison mode in an interactive
 terminal. `make run PLAIN=1` skips the dashboard. Redirected streams or an
 unsuitable terminal also select plain output. The legacy
@@ -286,6 +290,13 @@ route snapshot, ten frames and 100 warnings remain pending. A slow
 display can miss intermediate states. No rendered images accumulate.
 
 The terminal domain owns the model, keyboard decoder and Notty calls.
+[Screen.diff](../bin/screen.ml) compares positioned Notty fields with
+the previous frame. Stable rows emit nothing. Changed geometry replaces
+one padded row so shorter labels leave no stale text. A resize invalidates
+the whole frame. The encoder suppresses Notty's erase-to-end-of-line
+sequence inside fields and groups writes with synchronized output
+(mode 2026). The hidden cursor returns to the command row after updates.
+Incremental updates also work on terminals that ignore mode 2026.
 A blocked write delays keyboard input and can delay joining the domain
 on exit. Process signals can still reach the routing fiber. Synchronous
 configuration reads and native calls can still delay routing.
@@ -297,6 +308,9 @@ The read callback for MIDI bytes and the notification callback for
 topology changes have different responsibilities. A native notification
 means the last snapshot may be stale. It cannot say which configured
 connections should be torn down without another query.
+
+The default interactive session uses the [native run loop](#native-run-loop).
+The following walkthrough covers the polling fallback (`--no-runloop`).
 
 [Session.notifications](../core_midi/session.ml) creates a private atomic
 boolean shared by two closures. The notification closure sets the flag.
@@ -818,14 +832,13 @@ build compiles separate copies of the CLI and test modules for odoc.
 It does not execute them. The generator in [docs/site.ml](site.ml)
 assembles the offline index and HTML source views.
 
-## Experimental run loop
+## Native run loop
 
 The [virtual-port prototype](../experiments/runloop/README.md) tests the
 native notification bridge and cancellation separately from the router.
 It includes a polling control and measurements for both modes.
 
-The default watcher still pumps notifications every 100 ms. With
-`make run RUNLOOP=1`, the first MIDI client belongs to a dedicated
+With interactive `make run`, the first MIDI client belongs to a dedicated
 domain running CFRunLoop. The router opens a second client after the
 observer is ready. Both modes use the same snapshot and command logic.
 
@@ -856,4 +869,4 @@ native loop and joining the observer domain.
 
 The [four-domain hardware test](stress.md#four-domain-hardware-load-test)
 recorded 8,662 matched Clock pulses under CC and scene load. Physical
-hotplug and idle CPU use still need comparison against the default mode.
+hotplug and idle CPU use still need comparison against the polling fallback.

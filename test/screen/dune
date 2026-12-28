@@ -1,0 +1,15 @@
+(copy_files
+ (files ../../bin/screen.ml)
+ (only_sources))
+
+(copy_files
+ (files ../../bin/dashboard_model.ml)
+ (only_sources))
+
+(copy_files
+ (files ../../bin/dashboard_view.ml)
+ (only_sources))
+
+(test
+ (name test_screen)
+ (libraries base alcotest notty-community patch_domain unix))
