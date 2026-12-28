@@ -29,3 +29,16 @@ let iter packets ~f =
       loop (p +@ stride) (n - 1))
   in
   loop (bytes +@ 4) count
+
+(** Convert native packet ticks and local clock reads with the same scale. Subtract
+   the origin in integer ticks before converting to floating point. *)
+let timebase () =
+  let info = Foreign.foreign "mach_timebase_info" (ptr uint32_t @-> returning int) in
+  let absolute = Foreign.foreign "mach_absolute_time" (void @-> returning uint64_t) in
+  let pair = allocate_n uint32_t ~count:2 in
+  if info pair <> 0 then failwith "mach_timebase_info";
+  let component p = Float.of_int (Unsigned.UInt32.to_int !@p) in
+  let scale = component pair /. component (pair +@ 1) /. 1e6 in
+  let origin = Unsigned.UInt64.to_int64 (absolute ()) in
+  let ms ticks = Int64.to_float Int64.(ticks - origin) *. scale in
+  ms, fun () -> ms (Unsigned.UInt64.to_int64 (absolute ()))

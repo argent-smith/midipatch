@@ -21,19 +21,6 @@ let find ports name =
   >>= fun endpoint ->
   Or_error.of_option endpoint ~error:(Error.createf "Нет порта %s" name)
 
-(* Convert native packet ticks and local clock reads with the same scale. Subtract
-   the origin in integer ticks before converting to floating point. *)
-let timebase () =
-  let info = Foreign.foreign "mach_timebase_info" (ptr uint32_t @-> returning int) in
-  let absolute = Foreign.foreign "mach_absolute_time" (void @-> returning uint64_t) in
-  let pair = allocate_n uint32_t ~count:2 in
-  if info pair <> 0 then failwith "mach_timebase_info";
-  let component p = Float.of_int (Unsigned.UInt32.to_int !@p) in
-  let scale = component pair /. component (pair +@ 1) /. 1e6 in
-  let origin = Unsigned.UInt64.to_int64 (absolute ()) in
-  let ms ticks = Int64.to_float Int64.(ticks - origin) *. scale in
-  ms, fun () -> ms (Unsigned.UInt64.to_int64 (absolute ()))
-
 (* MIDIPacketList is packed. Copy the header before reading unaligned timestamps. *)
 
 (* Keep each stream in reverse order for inexpensive appends. Preserve order within a
@@ -64,7 +51,7 @@ let with_monitor (edge : Plan.edge) f =
       (find sources edge.destination)
       ~f:(fun a b -> a, b)
     >>= fun (source, hub) ->
-    let ms, time = timebase () in
+    let ms, time = Packet.timebase () in
     let failure = Atomic.make None in
     let listen name id =
       let samples = Atomic.make (0, []) in

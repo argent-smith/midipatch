@@ -289,6 +289,19 @@ batch update without repeating the destructive drain. At most one
 route snapshot, ten frames and 100 warnings remain pending. A slow
 display can miss intermediate states. No rendered images accumulate.
 
+After fan-out, the relay timestamps tracker events in host milliseconds.
+[Activity](../domain/activity.ml) retains the first 256 events per input
+per drain, while counters continue. [Tracker](../domain/tracker.ml) merges
+the traces by timestamp and groups them by source reference and channel.
+Only one input advances the grid, so a returned Clock cannot double the
+tempo. The first ticking route wins until it disappears or misses five
+samples. Start from that input resets the grid.
+
+[Dashboard_model](../bin/dashboard_model.ml) owns the last 1024 steps.
+Pattern and timeline project those same immutable rows. Holding the
+display retains a snapshot while the terminal continues draining the
+mailbox. No keyboard navigation command needs a CoreMIDI call.
+
 The terminal domain owns the model, keyboard decoder and Notty calls.
 [Screen.diff](../bin/screen.ml) compares positioned Notty fields with
 the previous frame. Stable rows emit nothing. Changed geometry replaces

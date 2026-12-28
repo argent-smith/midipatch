@@ -24,26 +24,27 @@ type t =
 
 (** Retry on a concurrent drain so a packet belongs to either the old or the new
     activity frame. *)
-let rec push feed bytes =
+let rec push feed at bytes =
   let old = Atomic.get feed in
-  if not (Atomic.compare_and_set feed old (Activity.add old bytes)) then push feed bytes
+  if not (Atomic.compare_and_set feed old (Activity.add ~at old bytes))
+  then push feed at bytes
 
 (** Send the original packet list to every destination before copying bytes for
     monitoring. A native send error does not skip the remaining destinations. *)
-let forward send failure packets feed =
+let forward stamp send failure packets feed =
   List.iter feed.destinations ~f:(fun destination ->
     let code = send destination packets in
     if code <> 0
     then Atomic.set failure (Some (Error.createf "MIDISend %d (%d)" destination code)));
   Option.iter feed.activity ~f:(fun activity ->
-    Packet.iter packets ~f:(fun _ bytes -> push activity bytes))
+    Packet.iter packets ~f:(fun ticks bytes -> push activity (stamp ticks) bytes))
 
 (** Recover the source tag and select its feed from a single snapshot. Ignore
     detached sources and contain all exceptions at the foreign boundary. *)
-let receive feeds failure send packets _ context =
+let receive stamp feeds failure send packets _ context =
   try
     let id = Stdlib.Nativeint.to_int (Ctypes.raw_address_of_ptr context) in
-    Option.iter (Map.find (Atomic.get feeds) id) ~f:(forward send failure packets)
+    Option.iter (Map.find (Atomic.get feeds) id) ~f:(forward stamp send failure packets)
   with
   | exn -> Atomic.set failure (Some (Error.of_exn exn))
 
@@ -55,7 +56,14 @@ let create (t : Session.t) ~monitor =
   let feeds = Atomic.make (Map.empty (module Int))
   and failure = Atomic.make None in
   let output = B.endpoint t.client "midipatch output" B.make_out in
-  let callback = t.retain (receive feeds failure (B.send output)) in
+  let stamp =
+    if monitor
+    then (
+      let ms, now = Packet.timebase () in
+      fun ticks -> if Int64.equal ticks 0L then now () else ms ticks)
+    else fun _ -> 0.
+  in
+  let callback = t.retain (receive stamp feeds failure (B.send output)) in
   let port =
     B.endpoint t.client "midipatch input" (fun c n -> B.make_in c n callback null)
   in

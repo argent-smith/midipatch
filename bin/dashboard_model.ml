@@ -26,15 +26,28 @@ let message = function
 
 (** Histories and console entries are newest first. [offset] selects the first
     visible route. [command] distinguishes shortcut mode from an empty input line. *)
+type view =
+  | Routes
+  | Pattern
+  | Timeline
+  | Console
+
 type state =
-  { domains : int (** Total domains in this session. *)
+  { mutable tree : bool
+  ; mutable view : view
+  ; mutable tracker : Tracker.t
+  ; mutable held : state option
+  ; mutable lane : int
+  ; mutable zoom : int
+  ; mutable back : int
+  ; domains : int (** Total domains in this session. *)
   ; mutable routes : Plan.routes
     (** Latest reported availability in configuration order. *)
   ; mutable history : (int, Activity.t list, Int.comparator_witness) Map.t
     (** Up to ten frames per source reference. *)
   ; mutable log : (string * level * string) list
     (** Local time, category and text for up to 100 lines. *)
-  ; mutable offset : int (** Zero-based index of the first displayed edge. *)
+  ; mutable offset : int (** Zero-based index of the first visible matrix destination. *)
   ; mutable command : string option (** Editable command, or [None] in shortcut mode. *)
   }
 
@@ -47,7 +60,14 @@ let log t level s =
 
 (** Start with an empty viewport and keyboard shortcuts enabled. *)
 let create ~domains =
-  { domains
+  { tree = true
+  ; view = Routes
+  ; tracker = Tracker.empty
+  ; held = None
+  ; lane = 0
+  ; zoom = 1
+  ; back = 0
+  ; domains
   ; routes = []
   ; history = Map.empty (module Int)
   ; log = []
@@ -74,11 +94,17 @@ let log_events t (id, frame) =
 (** Keep ten frames per source, about a second at the nominal refresh interval. *)
 let append history (id, frame) =
   let previous = Map.find history id |> Option.value ~default:[] in
-  id, frame :: List.take previous 9
+  id, { frame with Activity.trace = []; seen = 0 } :: List.take previous 9
 
 (** Replace the history map using one frame per source. This removes stale sources
     and avoids multiplying activity by fan-out. *)
 let sample t frames =
+  let sources = List.filter_map t.routes ~f:(fun (_, s) -> source s) in
+  t.tracker <- Tracker.sample t.tracker ~sources frames;
+  (match t.view, t.held with
+   | (Pattern | Timeline), None ->
+     t.back <- Int.min t.back (List.length t.tracker.rows - 1)
+   | _ -> ());
   List.iter frames ~f:(log_events t);
   t.history <- Map.of_alist_exn (module Int) (List.map frames ~f:(append t.history))
 
@@ -103,4 +129,36 @@ let update_routes t routes =
     if not (List.Assoc.mem routes edge ~equal:Plan.equal_edge)
     then log_edge t Info "− " edge);
   t.routes <- routes;
-  t.offset <- 0
+  if Option.is_none t.held then t.offset <- 0
+
+(** Freeze only the projection. Incoming batches continue updating the live
+    state. Lists, maps and tracker rows are immutable, so a shallow copy
+    captures all data without retaining another held snapshot. *)
+let freeze t =
+  t.held
+  <- (match t.held with
+      | None -> Some { t with held = None }
+      | Some _ -> None);
+  t.back <- 0
+
+let visible t =
+  Option.value_map t.held ~default:t ~f:(fun snapshot ->
+    { t with
+      routes = snapshot.routes
+    ; history = snapshot.history
+    ; log = snapshot.log
+    ; tracker = snapshot.tracker
+    })
+
+let select t view =
+  (match t.view, view with
+   | (Pattern | Timeline), (Pattern | Timeline) -> ()
+   | _ ->
+     t.back <- 0;
+     t.lane <- 0);
+  t.view <- view
+
+let toggle_routes t =
+  t.tree <- not t.tree;
+  t.offset <- 0;
+  t.lane <- 0

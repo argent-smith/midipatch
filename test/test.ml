@@ -198,6 +198,36 @@ let expect_errors result fragments =
   List.iter fragments ~f:(fun substring ->
     Alcotest.(check bool) message true (String.is_substring message ~substring))
 
+let tracker_clock () =
+  let tick t i =
+    let a = Activity.add ~at:(Float.of_int i *. 20.) Activity.empty "\xf8" in
+    Tracker.sample t ~sources:[ 1; 2 ] [ 2, a; 1, a ]
+  in
+  let t = List.fold (List.init 25 ~f:Fn.id) ~init:Tracker.empty ~f:tick in
+  Alcotest.(check (option int)) "master" (Some 1) t.master;
+  Alcotest.(check int) "one clock" 25 t.pulses;
+  Alcotest.(check int) "six pulses per step" 4 t.step;
+  Alcotest.(check (option (float 0.01))) "BPM" (Some 125.) (Tracker.bpm t);
+  let start = Activity.add Activity.empty "\xfa" in
+  let reset = Tracker.sample t ~sources:[ 1; 2 ] [ 1, start ] in
+  Alcotest.(check int) "restart" 0 reset.step
+
+let tracker_events () =
+  let frame = Activity.add Activity.empty "\x92\x3c\xf8\x64\x3d\x00\xb2\x4a\x7f" in
+  let t = Tracker.sample Tracker.empty ~sources:[ 1; 2 ] [ 1, frame; 2, frame ] in
+  Alcotest.(check int) "distinct inputs" 2 (List.length (Tracker.lanes t));
+  let cell = Tracker.cell (List.hd_exn t.rows) (1, 3) in
+  Alcotest.(check (option (pair int int))) "running status off" (Some (61, 0)) cell.note;
+  Alcotest.(check (option (pair int int))) "control" (Some (74, 127)) cell.control;
+  let burst = Activity.add Activity.empty (String.make 500 '\xf8') in
+  Alcotest.(check int) "bounded" 256 (List.length burst.trace);
+  Alcotest.(check int) "full meter" 500 burst.clocks;
+  let batch t _ = Tracker.sample t ~sources:[ 1 ] [ 1, burst ] in
+  let history = List.fold (List.init 24 ~f:Fn.id) ~init:t ~f:batch in
+  Alcotest.(check int) "history" 1024 (List.length history.rows);
+  Alcotest.(check int) "first step evicted" 0 (List.length (Tracker.lanes history));
+  Alcotest.(check bool) "overflow" true history.overflow
+
 let () =
   let test name f = Alcotest.test_case name `Quick f in
   let reject name json = test name (fun () -> invalid json) in
@@ -391,7 +421,9 @@ let () =
               [ "baseline"; "duration"; "rate" ])
         ] )
     ; ( "activity"
-      , [ test "interleaved clock and running status" (fun () ->
+      , [ test "tracker master" tracker_clock
+        ; test "tracker events" tracker_events
+        ; test "interleaved clock and running status" (fun () ->
             let bytes =
               List.map
                 [ 0x90

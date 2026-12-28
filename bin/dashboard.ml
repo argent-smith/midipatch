@@ -32,12 +32,22 @@ let draw t ui =
   Diagnostics.time Present (fun () -> present ui frame)
 
 let execute t ~quit ~reload = function
+  | "1" -> select t Routes
+  | "2" -> select t Pattern
+  | "3" -> select t Timeline
+  | "4" -> select t Console
+  | " " | "freeze" -> freeze t
+  | "+" | "=" -> t.zoom <- Int.max 1 (t.zoom / 2)
+  | "-" -> t.zoom <- Int.min 4 (t.zoom * 2)
   | "q" | "quit" -> quit ()
   | "r" | "reload" ->
     reload ();
     log t Info "Запрошено перечитывание конфигурации"
-  | "c" | "clear" -> t.log <- []
-  | "help" | "?" -> log t Midi_event "reload   clear   quit   help"
+  | "c" | "clear" ->
+    t.log <- [];
+    t.back <- 0;
+    Option.iter t.held ~f:(fun h -> h.log <- [])
+  | "help" | "?" -> log t Midi_event "1–4   freeze   reload   clear   quit   help"
   | "" -> ()
   | _ -> log t Warning "Неизвестная команда. Справка — :help"
 
@@ -45,6 +55,8 @@ type action =
   | Execute of string
   | Edit of string option
   | Scroll of int
+  | Toggle_routes
+  | Pan of int
   | Ignore
 
 (* A colon enters command mode. Outside it, printable keys dispatch immediately.
@@ -60,11 +72,15 @@ let character mode s =
 let decode command ((key, mods) : Notty.Unescape.key) =
   match key, command with
   | `ASCII ('C' | 'c'), _ when List.mem mods `Ctrl ~equal:Poly.equal -> Execute "quit"
+  | `Tab, None -> Toggle_routes
   | `Escape, _ -> Edit None
   | `Enter, Some s -> Execute (String.strip s)
   | `Backspace, Some s -> Edit (Some (String.drop_suffix s 1))
+  | `Arrow `Left, None -> Pan (-1)
+  | `Arrow `Right, None -> Pan 1
   | `Arrow `Up, None -> Scroll (-1)
   | `Arrow `Down, None -> Scroll 1
+  | `Uchar u, mode when Stdlib.Uchar.to_int u = 32 -> character mode " "
   | `ASCII ch, mode -> character mode (String.of_char ch)
   | _ -> Ignore
 
@@ -73,10 +89,43 @@ let handle t ui execute = function
     t.command <- None;
     execute s
   | Edit input -> t.command <- input
+  | Toggle_routes -> if phys_equal t.view Routes then toggle_routes t
+  | Pan delta when phys_equal t.view Routes && not t.tree ->
+    let w, h = size ui in
+    let last = (Dashboard_view.matrix (visible t) w h).last_x in
+    t.lane <- Int.max 0 (Int.min last (Int.min last t.lane + delta))
+  | Pan delta ->
+    let w, h = size ui in
+    let tracks = Patch_domain.Tracker.lanes (visible t).tracker in
+    let count =
+      match t.view with
+      | Pattern -> (w - 6) / 22
+      | Timeline ->
+        Tracker_view.timeline_capacity (Dashboard_view.tracker_bottom h) tracks
+      | Routes | Console -> 0
+    in
+    let last = List.length tracks - count in
+    if count > 0 then t.lane <- Int.max 0 (Int.min (Int.min t.lane last + delta) last)
   | Scroll delta ->
-    let rows = Dashboard_view.capacity (snd (size ui)) in
-    let last = List.length t.routes - rows in
-    t.offset <- Int.max 0 (Int.min (t.offset + delta) last)
+    let data = visible t in
+    let h = snd (size ui) in
+    let clamp n last = Int.max 0 (Int.min n last) in
+    (match t.view with
+     | Routes ->
+       let last =
+         if t.tree
+         then Dashboard_view.tree_last data h
+         else (Dashboard_view.matrix data (fst (size ui)) h).last_y
+       in
+       t.offset <- clamp (Int.min last t.offset + delta) last
+     | Console -> t.back <- clamp (t.back - delta) (List.length data.log - (h - 4))
+     | Pattern | Timeline ->
+       let stride =
+         match t.view with
+         | Timeline -> t.zoom
+         | _ -> 1
+       in
+       t.back <- clamp (t.back - (delta * stride)) (List.length data.tracker.rows - 1))
   | Ignore -> ()
 
 (* Wait for readability through Eio before reading bytes. Keep the decoder across
@@ -148,20 +197,33 @@ let consume t box =
   List.iter (List.rev batch.warnings) ~f:(log t Warning);
   Option.is_some batch.routes
 
+(** Pulses between two steps only affect the display when the tempo changes. *)
+let same_grid (a : Patch_domain.Tracker.t) (b : Patch_domain.Tracker.t) =
+  let module T = Patch_domain.Tracker in
+  phys_equal a.rows b.rows
+  && Option.equal Float.equal (T.bpm a) (T.bpm b)
+  && Bool.equal a.overflow b.overflow
+  && Option.equal Int.equal a.master b.master
+
+let same_page before t =
+  phys_equal before.log t.log
+  &&
+  match t.view with
+  | Pattern | Timeline -> same_grid before.tracker t.tracker
+  | Console -> true
+  | Routes -> Map.equal (List.equal Patch_domain.Activity.equal) before.history t.history
+
 (** Read the newest batch at each refresh. No queued terminal images
     need replaying after a slow write. *)
 let rec tick ~sleep t ui box last_size () =
   sleep 0.1;
-  let previous = t.history
-  and last_log = t.log in
+  let before = { t with held = None } in
   let routes_changed = consume t box in
   let next = size ui in
   let unchanged =
     Option.is_some ui.previous
-    && (not routes_changed)
-    && phys_equal last_log t.log
     && [%equal: int * int] last_size next
-    && Map.equal (List.equal Patch_domain.Activity.equal) previous t.history
+    && (Option.is_some t.held || ((not routes_changed) && same_page before t))
   in
   if not unchanged then draw t ui;
   tick ~sleep t ui box next ()

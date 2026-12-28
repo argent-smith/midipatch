@@ -138,21 +138,55 @@ These modes share a process and do not pin threads to CPU cores.
 Use `make run PLAIN=1` or `midipatch start --plain` for text logs without
 MIDI monitoring. Redirecting stdin or stdout also selects plain mode.
 
-Each row represents one route. Green marks connected routes and amber
-identifies missing ports. The router samples each active
-source once, regardless of the number of destinations.
-Rows sharing a source show the same activity.
+Press a number to switch views without restarting the router.
+
+| Key | View | Navigation |
+| --- | --- | --- |
+| `1` | Routing (default) | Tab toggles tree and matrix, arrows navigate |
+| `2` | Pattern | Left/right scrolls lanes, up/down moves through time |
+| `3` | Timeline | Same arrows, `+` and `-` zoom (1, 2 or 4 steps) |
+| `4` | Full console | Up/down scrolls the log |
+
+Space holds the display. Routing and live history continue. Press Space
+again to return to live data. The two tracker views share 1024 steps and
+keep the same end position when switching between them.
+
+The first ticking input in route order drives the grid. Six MIDI Clock
+pulses make one sixteenth note. BPM uses 24 intervals. Without Clock,
+`FREE` advances on batches of events. Row numbers wrap from `3FF` to `000`.
+
+Each input/channel pair gets a column in Pattern and a row in Timeline.
+Pattern shows the last note and velocity, raw program, controller and
+value per step in decimal (`C-4` is MIDI 60, `OFF` means release).
+Timeline shows the latest populated step per group. It prefers a program
+(`P1C` means PC 28), then a note, then a controller value (`C7F` means
+127). This summary cannot display every note of a chord. The overload
+indicator marks a truncated sample above 256 tracker events per input.
+
+Both routing views use spare rows below the routes for recent log entries.
+The log hides when space is tight. Press `4` for the scrollable history.
+
+The routing tree groups destinations by input. Up/down changes groups
+or pages. Cyan lines indicate recent input traffic, including Clock.
+Matching input and output names group a device visually without implying
+internal forwarding. Tab switches to the matrix. Left/right scrolls inputs
+and up/down scrolls outputs.
+
+In the matrix, each column represents one source and each row
+one destination. Green dots mark connected routes. Amber circles identify
+missing ports. A small dot means no route is configured for that pair.
+Each column shows its source activity once, regardless of fan-out.
 The meters show input traffic and cannot confirm delivery to a device.
 
 - `NT` shows Note On and Note Off, `CC` control changes, `PC` program changes,
   `CK` MIDI Clock and `+` other messages.
-- The graph at 78 columns or wider covers ten 100 ms samples. It excludes
+- The graph in columns at least 32 cells wide covers ten 100 ms samples. It excludes
   Clock so that a steady pulse leaves musical events visible.
 - The console shows route changes, errors, transport and raw program
   numbers (0–127) with channels (1–16). Each sample retains the latest
   16 program and transport events per source.
 
-Use Up and Down to scroll routes, `r` to reload, `c` to clear the console
+Use `r` to reload, `c` to clear the console
 and `q` to stop. Type `:help` and press Enter to list console commands.
 Escape cancels input. The minimum dashboard size is 56 × 9.
 

@@ -4,55 +4,7 @@
 open Base
 open Patch_domain
 open Dashboard_model
-module I = Notty.I
-
-(** Build a true-color foreground attribute from eight-bit components. *)
-let color r g b = Notty.A.fg (Notty.A.rgb_888 ~r ~g ~b)
-
-(** Highlight commands, controller traffic and timing pulses. *)
-let accent = color 66 197 213
-
-(** Secondary labels, inactive meters and timestamps. *)
-let quiet = color 130 143 162
-
-(** Available routes and note activity. *)
-let live = color 61 199 142
-
-(** Warnings, missing endpoints and program changes. *)
-let amber = color 238 162 71
-
-(** Map each console category to the same palette used for the corresponding route
-    state. *)
-let style = function
-  | Info -> quiet
-  | Connected -> live
-  | Warning -> amber
-  | Midi_event -> accent
-
-(** Replace ASCII control characters in device names and diagnostics before
-    rendering. *)
-let clean s =
-  String.map s ~f:(fun c -> if Char.to_int c < 32 || Char.to_int c = 127 then ' ' else c)
-
-(** Substitute a warning marker when the terminal backend rejects a string. *)
-let text style s =
-  try I.string style (clean s) with
-  | Invalid_argument _ -> I.string amber "?"
-
-(** Keep both ends of a long label. The suffix often distinguishes multiple ports on
-    the same device. *)
-let clip style n s =
-  let image = text style s in
-  let len = I.width image in
-  if len <= n
-  then image
-  else (
-    let left = (n - 1) / 2 in
-    I.hcat
-      [ I.hcrop 0 (len - left) image
-      ; text style "…"
-      ; I.hcrop (len - (n - 1 - left)) 0 image
-      ])
+open Dashboard_theme
 
 (** Quantize non-clock activity into a compact bar. A continuous Clock should not
     conceal note and control traffic. *)
@@ -64,75 +16,91 @@ let volume (a : Activity.t) =
   | n when n < 10 -> "▆"
   | _ -> "█"
 
-(** Geometry for one frame. [meters] and [dest] are column positions. Both endpoint
-    labels share [width]. *)
-type layout =
-  { w : int (** Terminal width in cells. *)
-  ; h : int (** Terminal height in rows. *)
-  ; rows : int (** Number of visible routes. *)
-  ; offset : int (** First route after clamping the scroll position. *)
-  ; graph : bool (** Whether the history fits alongside the indicators. *)
-  ; meters : int (** Leftmost activity column. *)
-  ; width : int (** Cell budget for each endpoint name. *)
-  ; dest : int (** Column at which the destination starts. *)
+(** Preserve configuration order on both axes. *)
+let axis routes name =
+  List.map routes ~f:(fun ((edge : Plan.edge), _) -> name edge)
+  |> List.stable_dedup ~compare:String.compare
+
+let label_width names =
+  List.fold names ~init:16 ~f:(fun width name ->
+    Int.max width (Notty.I.width (text white name) + 4))
+
+type matrix =
+  { inputs : string list
+  ; outputs : string list
+  ; left : int
+  ; stride : int
+  ; graph : bool
+  ; first_row : int
+  ; last_x : int
+  ; last_y : int
   }
 
-(** Reserve space for the heading, console and command line while keeping at least
-    one route visible. *)
-let capacity height = Int.max 1 (height - 8)
+let matrix t w h =
+  let inputs = axis t.routes (fun e -> e.source) in
+  let outputs = axis t.routes (fun e -> e.destination) in
+  let left = Int.min (label_width outputs) (w / 3) in
+  let space = w - left in
+  let minimum = if space >= 64 then 32 else 19 in
+  let columns = Int.max 1 (space / minimum) in
+  let visible = Int.max 1 (Int.min columns (List.length inputs)) in
+  let stride = Int.min (Int.max 32 (label_width inputs)) (space / visible) in
+  let first_row = if h >= 15 then 7 else 5 in
+  let rows = Int.max 1 (h - first_row - 2) in
+  let last_x = Int.max 0 (List.length inputs - columns) in
+  let last_y = Int.max 0 (List.length outputs - rows) in
+  let window xs start count = List.take (List.drop xs start) count in
+  { inputs = window inputs (Int.min t.lane last_x) columns
+  ; outputs = window outputs (Int.min t.offset last_y) rows
+  ; first_row
+  ; left
+  ; stride
+  ; graph = stride >= 32
+  ; last_x
+  ; last_y
+  }
 
-(** Clamp the viewport after resize and hide the history graph below 78 columns. *)
-let layout t w h =
+(** Keep the tab bar and keyboard hints in fixed cells across all views. *)
+let header ctx t w =
   let count = List.length t.routes in
-  let rows = Int.min count (capacity h) in
-  let offset = Int.min t.offset (count - rows) in
-  let graph = w >= 78 in
-  let meters = w - if graph then 31 else 19 in
-  let width = (meters - 8) / 2 in
-  let dest = width + 7 in
-  { w; h; rows; offset; graph; meters; width; dest }
-
-(** Prepend a positioned image to the layers of the current frame. Later additions
-    appear on top. *)
-let put = Screen.put
-
-(** Place a sanitized label at a row and column. *)
-let write ctx y x style s = put ctx y x (text style s)
-
-(** Count available routes across the whole plan and show the session domain count
-    when space permits. *)
-let header ~domains ctx { w; rows; offset; _ } routes =
-  let write = write ctx in
-  let count = List.length routes in
-  let ready = List.count routes ~f:(fun (_, s) -> Option.is_some (source s)) in
-  write 0 1 accent "midipatch";
-  write
+  let online = List.count t.routes ~f:(fun (_, s) -> Option.is_some (source s)) in
+  let tabs =
+    [ Routes, "МАРШРУТЫ", "ПУТИ"
+    ; Pattern, "ПАТТЕРН", "НОТЫ"
+    ; Timeline, "ВРЕМЯ", "СЕТКА"
+    ; Console, "КОНСОЛЬ", "ЛОГ"
+    ]
+  in
+  let wide = w >= 90 in
+  let brand = if wide then 13 else 4
+  and stride = if wide then 13 else 8 in
+  fill ctx 0 0 brand badge (if wide then " MIDIPATCH" else " MP");
+  List.iteri tabs ~f:(fun i (view, long, short) ->
+    let ink =
+      if phys_equal view t.view then themed white current else themed quiet panel
+    in
+    fill
+      ctx
+      0
+      (brand + (i * stride))
+      stride
+      ink
+      (Printf.sprintf " %d %s" (i + 1) (if wide then long else short)));
+  let x = brand + (4 * stride) in
+  let status = if Option.is_some t.held then "HOLD" else "LIVE" in
+  let ink = if Option.is_some t.held || online < count then amber else live in
+  fill
+    ctx
     0
-    14
-    (if ready = count then live else amber)
-    (Printf.sprintf "%d/%d подключено" ready count);
-  if w >= 66
-  then (
-    write 0 34 quiet (Printf.sprintf "TUI / %dD" domains);
-    if count > rows
-    then
-      write
-        0
-        (w - 17)
-        quiet
-        (Printf.sprintf "%d–%d / %d" (offset + 1) (offset + rows) count))
-
-(** Align column labels with the endpoint and activity cells of each route. *)
-let columns ctx { dest; meters; graph; _ } =
-  let write = write ctx in
-  write 2 3 quiet "ИСТОЧНИК";
-  write 2 dest quiet "ПОЛУЧАТЕЛЬ";
-  write 2 meters quiet "NT  CC  PC  CK  +";
-  if graph then write 2 (meters + 20) quiet "ПОТОК / 1с"
+    x
+    (w - x - 10)
+    (themed ink panel)
+    (Printf.sprintf " %s %d/%d" status online count);
+  fill ctx 0 (w - 10) 10 (themed violet panel) (Printf.sprintf " TUI / %dD" t.domains)
 
 (** Use the newest three frames for indicator persistence. Draw the longer history
     from oldest to newest. *)
-let activity ctx { meters; graph; _ } y (history : Activity.t list) =
+let activity ctx ~meters ~graph y (history : Activity.t list) =
   let write = write ctx in
   let recent = List.take history 3 in
   let pulse x style f =
@@ -154,58 +122,280 @@ let activity ctx { meters; graph; _ } y (history : Activity.t list) =
       (String.make (10 - List.length history) ' '
        ^ String.concat (List.rev_map history ~f:volume))
 
-(** Only ready routes show source activity. Missing endpoints use the meter area for
-    a diagnostic. *)
-let route ctx l history i ((edge : Plan.edge), status) =
-  let y = i + 3 in
-  let label x style name = put ctx y x (clip style l.width name) in
-  let endpoints src dst style dot arrow =
-    label 3 src edge.source;
-    label l.dest dst edge.destination;
-    write ctx y 1 style dot;
-    write ctx y (l.dest - 3) quiet arrow
+(** Each column samples its source once, regardless of fan-out. *)
+let input ctx t l i name =
+  let x = l.left + (i * l.stride) in
+  fill ctx 2 x (l.stride - 1) (equipment t name) (" " ^ name);
+  write ctx 3 x white "NT  CC  PC  CK  +";
+  if l.graph then write ctx 3 (x + 20) violet "ПОТОК / 1с";
+  let history =
+    List.find_map t.routes ~f:(fun ((edge : Plan.edge), status) ->
+      if String.equal edge.source name then source status else None)
+    |> Option.bind ~f:(Map.find t.history)
   in
-  let normal = Notty.A.empty in
-  let missing src dst reason =
-    endpoints src dst amber "○" "┄";
-    write ctx y l.meters amber reason
-  in
-  match status with
-  | Route.Missing_source -> missing amber normal "нет входа"
-  | Missing_destination -> missing normal amber "нет выхода"
-  | Missing_both -> missing amber amber "нет обоих"
-  | Ready r ->
-    endpoints normal normal live "●" "→";
-    (match Map.find history (Endpoint.Source.to_int r.source) with
-     | None -> write ctx y l.meters quiet "—"
-     | Some samples -> activity ctx l y samples)
+  activity ctx ~meters:x ~graph:l.graph 4 (Option.value history ~default:[])
 
-(** Fit the newest messages into the remaining rows and reserve the last row for
-    editing or shortcuts. *)
-let console ctx { w; h; rows; _ } t =
-  let write = write ctx
-  and put = put ctx in
-  let top = rows + 4 in
-  write top 1 quiet ("КОНСОЛЬ   " ^ String.concat (List.init (w - 12) ~f:(fun _ -> "─")));
-  let lines = List.take t.log (h - top - 3) in
+let connection = function
+  | None -> quiet, "·"
+  | Some (Route.Ready _) -> live, "● подключено"
+  | Some Missing_source -> amber, "○ нет входа"
+  | Some Missing_destination -> amber, "○ нет выхода"
+  | Some Missing_both -> amber, "○ нет обоих"
+
+let output ctx t l i destination =
+  let y = l.first_row + i in
+  let bg = if i % 2 = 0 then stripe else Notty.A.empty in
+  fill ctx y 0 (l.left - 1) (equipment t destination) (" " ^ destination);
+  List.iteri l.inputs ~f:(fun j source ->
+    let edge = Plan.{ source; destination } in
+    let ink, mark = connection (List.Assoc.find t.routes edge ~equal:Plan.equal_edge) in
+    let width = l.stride - 1 in
+    fill ctx y (l.left + (j * l.stride)) width (themed ink bg) (" " ^ mark))
+
+(** A shared console strip becomes a scrollable page in view four. *)
+let console ctx t w h top =
+  let skip = if phys_equal t.view Console then t.back else 0 in
+  let lines = List.take (List.drop t.log skip) (h - top - 2) in
+  fill
+    ctx
+    top
+    0
+    w
+    (themed violet panel)
+    (Printf.sprintf " КОНСОЛЬ   /   %02d" (List.length t.log));
   List.iteri (List.rev lines) ~f:(fun i (time, level, s) ->
-    write (top + 1 + i) 1 quiet time;
-    put (top + 1 + i) 11 (clip (style level) (w - 12) s));
-  match t.command with
-  | Some s -> write (h - 1) 1 accent (": " ^ s ^ "▏")
-  | None -> write (h - 1) 1 quiet "↑↓ пути  r обновить  : команда  c очистить  q выход"
+    let y = top + 1 + i in
+    write ctx y 1 quiet time;
+    put ctx y 11 (clip (style level) (w - 12) s))
 
-(** [draw state (width, height)] composes one frame. A small terminal gets a size
-    hint instead of a partially clipped table. *)
-let draw t (w, h) =
+let footer ctx t w h =
+  let hints =
+    match t.view with
+    | Routes when t.tree -> "TAB матрица  ↑↓ группы"
+    | Routes -> "TAB дерево  ←→ ↑↓  R"
+    | Pattern -> "←→ каналы  ↑↓ шаги"
+    | Timeline -> "←→ каналы  ↑↓ шаги  +/- масштаб"
+    | Console -> "↑↓ журнал  C очистить"
+  in
+  let ink, line =
+    match t.command with
+    | Some s -> accent, ": " ^ s ^ "▏"
+    | None ->
+      let hold = if Option.is_some t.held then "LIVE" else "HOLD" in
+      quiet, Printf.sprintf " 1–4   SPACE %s   :   Q    %s" hold hints
+  in
+  fill ctx (h - 1) 0 w (themed ink panel) line
+
+(** Give the tree two extra rows of breathing room when the console can still show four events. *)
+let route_console ctx t w h bottom =
+  let extra = if t.tree then Int.max 0 (Int.min 2 (h - bottom - 8)) else 0 in
+  let top = bottom + 2 + extra in
+  if top <= h - 3 then console ctx t w h top
+
+let routes ctx t w h =
+  let l = matrix t w h in
+  write ctx 1 1 violet "МАТРИЦА";
+  write ctx 1 17 quiet "· нет маршрута";
+  write ctx 2 1 violet "ИСТОЧНИК →";
+  write ctx (l.first_row - 1) 1 violet "ПОЛУЧАТЕЛЬ ↓";
+  List.iteri l.inputs ~f:(input ctx t l);
+  List.iteri l.outputs ~f:(output ctx t l);
+  if List.is_empty t.routes then write ctx 5 1 quiet "Нет маршрутов";
+  let bottom =
+    if List.is_empty t.routes then 5 else l.first_row + List.length l.outputs - 1
+  in
+  let scroll = l.last_x + l.last_y > 0 in
+  if scroll
+  then
+    write
+      ctx
+      (bottom + 1)
+      1
+      violet
+      (Printf.sprintf
+         "Входы %d–%d / %d   Выходы %d–%d / %d"
+         (1 + Int.min t.lane l.last_x)
+         (Int.min t.lane l.last_x + List.length l.inputs)
+         (l.last_x + List.length l.inputs)
+         (1 + Int.min t.offset l.last_y)
+         (Int.min t.offset l.last_y + List.length l.outputs)
+         (l.last_y + List.length l.outputs));
+  route_console ctx t w h (bottom + Bool.to_int scroll)
+
+(** Fold only unambiguous single-edge roots into a second source.
+    Matching port names imply no guarantee of internal MIDI forwarding.
+    Cycles and shared targets stay as independent fan-outs. *)
+let branches t =
+  let names = axis t.routes (fun e -> e.source) in
+  let outgoing name =
+    List.filter t.routes ~f:(fun ((e : Plan.edge), _) -> String.equal name e.source)
+  in
+  let incoming name =
+    List.filter t.routes ~f:(fun ((e : Plan.edge), _) -> String.equal name e.destination)
+  in
+  let feeder name =
+    match incoming name with
+    | [ (edge, status) ]
+      when List.is_empty (incoming edge.source) && List.length (outgoing edge.source) = 1
+      -> Some (edge.source, status)
+    | _ -> None
+  in
+  let roots = List.filter_map names ~f:feeder in
+  List.filter_map names ~f:(fun name ->
+    if List.Assoc.mem roots name ~equal:String.equal
+    then None
+    else Some (feeder name, name, outgoing name))
+
+(** Split large fan-outs into pages with their own source and meters. *)
+let pages t h =
+  let capacity = Int.max 1 (h - 8) in
+  List.concat_map (branches t) ~f:(fun (root, name, edges) ->
+    List.map (List.chunks_of edges ~length:capacity) ~f:(fun part -> root, name, part))
+
+let tree_last t h = Int.max 0 (List.length (pages t h) - 1)
+
+let samples t name =
+  List.find_map t.routes ~f:(fun ((edge : Plan.edge), status) ->
+    if String.equal edge.source name then source status else None)
+  |> Option.bind ~f:(Map.find t.history)
+  |> Option.value ~default:[]
+
+let wire history =
+  let busy (a : Activity.t) =
+    a.notes + a.controls + a.programs + a.other + a.clocks > 0
+  in
+  if List.exists (List.take history 3) ~f:busy then accent else quiet
+
+let node ctx t y x width online name =
+  write ctx y x (if online then live else amber) (if online then "●" else "○");
+  fill ctx y (x + 2) (width - 2) (if online then equipment t name else amber) (" " ^ name)
+
+let available_in = function
+  | Route.Missing_source | Missing_both -> false
+  | _ -> true
+
+let available_out = function
+  | Route.Missing_destination | Missing_both -> false
+  | _ -> true
+
+let link history status = if Option.is_some (source status) then wire history else amber
+
+let junction i mid last =
+  if last = 0
+  then "──"
+  else if i = 0
+  then if mid = 0 then "─┬" else " ┌"
+  else if i = last
+  then " └"
+  else if i = mid
+  then "─┼"
+  else " ├"
+
+let tree_meters ctx t w y names =
+  let x = Int.min (label_width names) (w - 31) in
+  write ctx y 1 violet "АКТИВНОСТЬ";
+  write ctx y x white "NT  CC  PC  CK  +   ПОТОК / 1с";
+  List.iteri names ~f:(fun i name ->
+    let row = y + 1 + i in
+    put ctx row 1 (clip (equipment t name) (x - 2) name);
+    activity ctx ~meters:x ~graph:true row (samples t name))
+
+(** Wide terminals keep the meters on their own device. Limit the
+    span of each label so a larger terminal never stretches the wires. *)
+let device ctx t ~inline ~pad y x width online name =
+  node ctx t y x width online name;
+  if inline
+  then (
+    write ctx (y + 1 + pad) (x + 2) violet "NT  CC  PC  CK  +   ПОТОК / 1с";
+    activity ctx ~meters:(x + 2) ~graph:true (y + 2 + pad) (samples t name))
+
+(** Reserve the footer and meters before spending spare rows on whitespace. *)
+let tree_spacing h last =
+  let gap = if h >= 9 + (last * 2) then 2 else 1 in
+  let spare = h - 8 - (last * gap) in
+  let legend = if spare >= 1 then 2 else 1 in
+  let pad = if spare >= 3 then 1 else 0 in
+  let top = legend + 2 + (if spare >= 2 then 1 else 0) + pad in
+  legend, top, gap, pad
+
+let branch ctx t w h count i (root, name, edges) =
+  let last = List.length edges - 1 in
+  let legend, top, gap, pad = tree_spacing h last in
+  let title =
+    text
+      violet
+      (if count = 1
+       then "КОММУТАЦИЯ"
+       else Printf.sprintf "КОММУТАЦИЯ   %d/%d" (i + 1) count)
+  in
+  let x = 1 + Notty.I.width title + 2 in
+  put ctx legend 1 title;
+  write ctx legend x accent "━ сигнал";
+  write ctx legend (x + 11) amber "○ нет порта";
+  let mid = last / 2 in
+  let y = top + (mid * gap) in
+  let names = Option.value_map root ~default:[ name ] ~f:(fun (p, _) -> [ p; name ]) in
+  let budget = if Option.is_some root then (w - 15) / 3 else (w - 8) / 2 in
+  let width = Int.min budget (Int.max 33 (label_width names)) in
+  let inline = width >= 33 in
+  let x = if Option.is_some root then width + 7 else 1 in
+  let split = x + width in
+  let dest = split + 7 in
+  let history = samples t name in
+  let draw = device ctx t ~inline ~pad y in
+  Option.iter root ~f:(fun (parent, status) ->
+    draw 1 width (available_in status) parent;
+    write ctx y (width + 1) (link (samples t parent) status) " ───▶ ");
+  draw x width (available_in (snd (List.hd_exn edges))) name;
+  List.iteri edges ~f:(fun i ((edge : Plan.edge), status) ->
+    let row = top + (i * gap) in
+    write ctx row split (wire history) (junction i mid last);
+    write ctx row (split + 2) (link history status) "───▶ ";
+    let size = Int.min (w - dest) (label_width [ edge.destination ]) in
+    node ctx t row dest size (available_out status) edge.destination;
+    if gap = 2 && i < last then write ctx (row + 1) (split + 1) (wire history) "│");
+  if inline
+  then (
+    Option.iter root ~f:(fun _ -> write ctx (y - 1 - pad) 1 violet "ИСТОЧНИК");
+    write ctx (y - 1 - pad) x violet (if Option.is_some root then "УЗЕЛ" else "ИСТОЧНИК");
+    write ctx (top - 1 - pad) dest violet "ПОЛУЧАТЕЛИ";
+    route_console ctx t w h (Int.max (top + (last * gap)) (y + 2 + pad)))
+  else (
+    let bottom = top + (last * gap) in
+    let margin = if bottom + 3 + List.length names < h then 2 else 1 in
+    tree_meters ctx t w (bottom + margin) names;
+    route_console ctx t w h (bottom + margin + List.length names))
+
+let tree ctx t w h =
+  let all = pages t h in
+  let count = List.length all in
+  if count = 0
+  then (
+    write ctx 2 1 quiet "Нет маршрутов";
+    route_console ctx t w h 2)
+  else (
+    let i = Int.min (count - 1) t.offset in
+    branch ctx t w h count i (List.nth_exn all i))
+
+let tracker_bottom h = if h >= 15 then h - Int.min 8 (h / 4) else h - 1
+
+let draw state (w, h) =
+  let t = visible state in
   let ctx = Screen.create (w, h) in
   if w < 56 || h < 9
   then write ctx 0 0 amber "midipatch   ≥ 56 × 9   q выход"
   else (
-    let l = layout t w h in
-    header ~domains:t.domains ctx l t.routes;
-    columns ctx l;
-    List.take (List.drop t.routes l.offset) l.rows
-    |> List.iteri ~f:(route ctx l t.history);
-    console ctx l t);
+    header ctx t w;
+    let top = tracker_bottom h in
+    (match t.view with
+     | Routes when t.tree -> tree ctx t w h
+     | Routes -> routes ctx t w h
+     | Console -> console ctx t w h 2
+     | Pattern | Timeline ->
+       let render =
+         if phys_equal t.view Pattern then Tracker_view.pattern else Tracker_view.timeline
+       in
+       render ctx t w top;
+       if top < h - 1 then console ctx t w h top);
+    footer ctx t w h);
   ctx

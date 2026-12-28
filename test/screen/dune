@@ -10,6 +10,14 @@
  (files ../../bin/dashboard_view.ml)
  (only_sources))
 
+(copy_files
+ (files ../../bin/dashboard_theme.ml)
+ (only_sources))
+
+(copy_files
+ (files ../../bin/tracker_view.ml)
+ (only_sources))
+
 (test
  (name test_screen)
  (libraries base alcotest notty-community patch_domain unix))
