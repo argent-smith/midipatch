@@ -22,7 +22,7 @@ let acyclic edges =
   in
   let rec visit path seen name =
     if Set.mem path name
-    then Or_error.errorf "Цикл через %s" name
+    then Or_error.error_string (Locale.(render cycle) ~name ())
     else if Set.mem seen name
     then Ok seen
     else
@@ -39,9 +39,9 @@ let acyclic edges =
    intact for reporting in configuration order. *)
 let create edges =
   if List.is_empty edges
-  then Or_error.error_string "Нет маршрутов"
+  then Or_error.error_string Locale.(get no_routes)
   else if List.contains_dup edges ~compare:compare_edge
-  then Or_error.error_string "Повтор маршрута"
+  then Or_error.error_string Locale.(get duplicate_route)
   else acyclic edges >>| fun () -> edges
 
 let edges = Fn.id

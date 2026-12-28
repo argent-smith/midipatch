@@ -7,7 +7,11 @@ module Midi = Core_midi.Client
 
 let load file =
   let open Or_error.Monad_infix in
-  Or_error.try_with (fun () -> Yojson.Safe.from_file file) >>= Config.parse
+  Or_error.try_with (fun () -> Yojson.Safe.from_file file)
+  |> Result.map_error ~f:(fun err ->
+    Error.of_string
+      (Locale.(render read_error) ~file ~reason:(Error.to_string_hum err) ()))
+  >>= Config.parse
 
 let devices () =
   Midi.with_client (fun client ->
@@ -30,17 +34,20 @@ let report routes =
   List.iter routes ~f:(fun ((e : Plan.edge), state) ->
     let label =
       match state with
-      | Route.Ready _ -> "доступен"
-      | Missing_source -> "нет источника"
-      | Missing_destination -> "нет получателя"
-      | Missing_both -> "нет обоих портов"
+      | Route.Ready _ -> Locale.(get available)
+      | Missing_source -> Locale.(get missing_source)
+      | Missing_destination -> Locale.(get missing_destination)
+      | Missing_both -> Locale.(get missing_both)
     in
     Stdio.printf "%s → %s [%s]\n%!" e.source e.destination label)
 
 let routes plan =
   Midi.with_client (fun client -> Or_error.map (snapshot client plan) ~f:report)
 
-let warn e = Stdio.eprintf "Ошибка маршрутизации: %s\n%!" (Error.to_string_hum e)
+let warn e =
+  Stdio.eprintf
+    "%s\n%!"
+    (Locale.(render routing_error) ~reason:(Error.to_string_hum e) ())
 
 (* Restore the previous handler on switch release, including exceptional exit. *)
 let listen sw signal notify =

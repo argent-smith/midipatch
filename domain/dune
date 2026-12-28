@@ -3,3 +3,16 @@
  (libraries base yojson ppx_yojson_conv_lib)
  (preprocess
   (pps ppx_jane ppx_yojson_conv)))
+
+(rule
+ (target messages.ml)
+ (deps messages.tsv)
+ (action
+  (run
+   %{bin:ocsigen-i18n}
+   --languages
+   en,ru
+   --input-file
+   %{deps}
+   --output-file
+   %{target})))

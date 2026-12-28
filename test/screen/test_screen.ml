@@ -1,5 +1,10 @@
 open Base
 
+let translated en ru =
+  match Patch_domain.Locale.language with
+  | En -> en
+  | Ru -> ru
+
 let field screen y x value = Screen.put screen y x (Notty.I.string Notty.A.empty value)
 let contains text substring = String.is_substring text ~substring
 let expect label value = Alcotest.(check bool) label true value
@@ -90,11 +95,13 @@ let matrix_scroll () =
     ];
   let render () = Screen.diff None (Dashboard_view.draw t (56, 9)) in
   let first = render () in
-  List.iter [ "нет входа"; "нет выхода" ] ~f:(fun s -> expect s (contains first s));
-  expect "outside viewport" (not (contains first "нет обоих"));
+  List.iter
+    [ translated "no input" "нет входа"; translated "no output" "нет выхода" ]
+    ~f:(fun s -> expect s (contains first s));
+  expect "outside viewport" (not (contains first (translated "both missing" "нет обоих")));
   t.lane <- 1;
   t.offset <- 1;
-  expect "last crossing" (contains (render ()) "нет обоих");
+  expect "last crossing" (contains (render ()) (translated "both missing" "нет обоих"));
   log t Warning "matrix warning";
   let large = Screen.diff None (Dashboard_view.draw t (120, 25)) in
   expect "matrix log" (contains large "matrix warning");
@@ -127,13 +134,21 @@ let topology () =
   expect "hub role" (phys_equal (role t.routes "Hub") Hub);
   expect "receiver role" (phys_equal (role t.routes "Keys") Receiver);
   let tree = render () in
-  List.iter [ "Pads"; "Hub"; "Keys"; "Rack"; "─┼"; "УЗЕЛ"; "ПОТОК / 1с" ] ~f:(fun s ->
-    expect s (contains tree s));
+  List.iter
+    [ "Pads"
+    ; "Hub"
+    ; "Keys"
+    ; "Rack"
+    ; "─┼"
+    ; translated "HUB" "УЗЕЛ"
+    ; translated "FLOW / 1s" "ПОТОК / 1с"
+    ]
+    ~f:(fun s -> expect s (contains tree s));
   let compact = Screen.diff None (Dashboard_view.draw t (56, 9)) in
-  expect "compact meter block" (contains compact "АКТИВНОСТЬ");
-  expect "inline meters" (not (contains tree "АКТИВНОСТЬ"));
+  expect "compact meter block" (contains compact (translated "ACTIVITY" "АКТИВНОСТЬ"));
+  expect "inline meters" (not (contains tree (translated "ACTIVITY" "АКТИВНОСТЬ")));
   toggle_routes t;
-  expect "matrix" (contains (render ()) "ПОЛУЧАТЕЛЬ");
+  expect "matrix" (contains (render ()) (translated "DESTINATION" "ПОЛУЧАТЕЛЬ"));
   toggle_routes t;
   update_routes t [ edge "A" "B"; edge "B" "A" ];
   expect "cycle" (List.length (Dashboard_view.branches t) = 2)
@@ -151,13 +166,13 @@ let views () =
   freeze t;
   send "\xc2\x1d";
   select t Timeline;
-  shows "HOLD";
+  shows (translated "HOLD" "ПАУЗА");
   shows "P1C";
   freeze t;
   shows "P1D";
   t.back <- 1;
   select t Pattern;
-  shows "ROW 000";
+  shows (translated "ROW 000" "ШАГ 000");
   List.iter [ Routes; Pattern; Timeline; Console ] ~f:(fun view ->
     select t view;
     List.iter [ 55; 56; 77; 78; 89; 90; 212 ] ~f:(fun width ->

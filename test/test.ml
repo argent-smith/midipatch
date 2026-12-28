@@ -228,12 +228,34 @@ let tracker_events () =
   Alcotest.(check int) "first step evicted" 0 (List.length (Tracker.lanes history));
   Alcotest.(check bool) "overflow" true history.overflow
 
+let locale_selection () =
+  let check expected env =
+    let language = Locale.detect (List.Assoc.find env ~equal:String.equal) in
+    Alcotest.(check string) "language" expected (Messages.string_of_language language)
+  in
+  check "en" [];
+  check "en" [ "LANG", "de_DE.UTF-8" ];
+  check "ru" [ "LANG", "ru_RU.UTF-8" ];
+  check "ru" [ "LANG", "C"; "LC_MESSAGES", "RU-ru" ];
+  check "en" [ "LC_ALL", "C"; "LC_MESSAGES", "ru" ];
+  check "ru" [ "MIDIPATCH_LANG", "ru"; "LC_ALL", "en" ];
+  check "ru" [ "MIDIPATCH_LANG", ""; "LC_MESSAGES", "ru" ]
+
+let translated_formats () =
+  let count lang = Messages.Tr.route_count ~lang () ~count:6 () in
+  Alcotest.(check string) "en" "Routes: 6" (count En);
+  Alcotest.(check string) "ru" "Маршрутов: 6" (count Ru);
+  let page lang = Messages.Tr.routing_page ~lang () ~page:2 ~total:4 () in
+  Alcotest.(check string) "en page" "ROUTING   2/4" (page En);
+  Alcotest.(check string) "ru page" "КОММУТАЦИЯ   2/4" (page Ru)
+
 let () =
   let test name f = Alcotest.test_case name `Quick f in
   let reject name json = test name (fun () -> invalid json) in
   Alcotest.run
     "midipatch"
-    [ ( "plan"
+    [ "locale", [ test "precedence" locale_selection; test "formats" translated_formats ]
+    ; ( "plan"
       , [ test "fanout" ports
         ; test "required fields" (fun () ->
             expect_errors (parse "{}") [ "devices"; "routes" ])
@@ -390,8 +412,12 @@ let () =
         ; test "identify ambiguous clock samples" (fun () ->
             let analyze = Stress.analyze ~start:0. ~stop:60. in
             let input = [ 0.; 20.; 40. ] in
-            expect_errors (analyze input [ 1.; 1.; 41. ]) [ "возврат #2" ];
-            expect_errors (analyze [ 0.; 0.; 40. ] [ 1.; 21.; 41. ]) [ "вход #2" ];
+            expect_errors
+              (analyze input [ 1.; 1.; 41. ])
+              [ Locale.(get clock_return) ^ " #2" ];
+            expect_errors
+              (analyze [ 0.; 0.; 40. ] [ 1.; 21.; 41. ])
+              [ Locale.(get clock_input) ^ " #2" ];
             expect_errors (analyze input [ 1.; 30.; 41. ]) [ "#2"; "10.0000" ];
             expect_errors (analyze input [ -1.; 21.; 41. ]) [ "#1"; "-1.0000" ])
         ; test "scene replies" (fun () ->

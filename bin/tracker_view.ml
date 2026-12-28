@@ -40,7 +40,7 @@ let paper i = if i = 0 then current else if i % 4 = 0 then stripe else Notty.A.e
 let status ctx t w scale =
   let clock =
     match t.tracker.master with
-    | None -> Printf.sprintf "FREE  /  ПО СОБЫТИЯМ  ×%d" scale
+    | None -> Locale.(render free) ~scale ()
     | Some id ->
       let tempo =
         Option.value_map (T.bpm t.tracker) ~default:"---" ~f:(Printf.sprintf "%.1f")
@@ -58,8 +58,8 @@ let status ctx t w scale =
     (w - 13)
     (if t.tracker.overflow then amber else quiet)
     (if t.tracker.overflow
-     then "ПЕРЕГРУЗКА"
-     else Printf.sprintf "ROW %03X" (step t % T.capacity))
+     then Locale.(get overflow)
+     else Printf.sprintf "%s %03X" Locale.(get row_label) (step t % T.capacity))
 
 let field ctx y x width bg ink s = fill ctx y x width (themed ink bg) s
 
@@ -75,8 +75,7 @@ let pattern_cell ctx y x bg (c : T.cell) =
   num 13 violet (Option.map c.control ~f:fst);
   num 17 live (Option.map c.control ~f:snd)
 
-let no_events ctx y w = put ctx y 6 (clip quiet (w - 7) "Ожидание нот, CC или PC…")
-
+let no_events ctx y w = put ctx y 6 (clip quiet (w - 7) Locale.(get waiting))
 let track_x i = 6 + (22 * i)
 
 (** Group after horizontal scrolling so even a partial group has a title. *)
@@ -89,11 +88,11 @@ let pattern_header ctx t tracks =
     first + count
   in
   ignore (List.fold groups ~init:0 ~f:title : int);
-  write ctx 4 1 white "ROW";
+  write ctx 4 1 white Locale.(get row_label);
   List.iteri tracks ~f:(fun i (_, ch) ->
     let x = track_x i in
     fill ctx 3 x 21 (themed accent panel) (Printf.sprintf " CH %02d" ch);
-    write ctx 4 x white "NOTE VEL PC  CC  VAL")
+    write ctx 4 x white Locale.(get note_columns))
 
 (** Row zero is at the top. The newest visible step is highlighted. *)
 let pattern ctx t w height =
@@ -152,7 +151,7 @@ let timeline ctx t w height =
   let last = List.length all - timeline_capacity height all in
   let tracks = fit_lanes height (List.drop all (Int.min t.lane last)) in
   let x i = left + (i * 5) in
-  fill ctx 2 0 (left - 1) (themed white panel) " КАНАЛ";
+  fill ctx 2 0 (left - 1) (themed white panel) Locale.(get channel);
   List.iter tracks ~f:(timeline_header ctx t w left);
   if List.is_empty tracks
   then no_events ctx 3 w

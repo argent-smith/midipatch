@@ -70,7 +70,7 @@ let create ~sleep ({ api = (module B); client; retain; _ } as session : Session.
       let rec wait remaining =
         match Atomic.get received with
         | Some at -> Ok (Int64.to_float Int64.(at - before) /. 1000.)
-        | None when remaining = 0 -> Or_error.error_string "Нет ответа CoreMIDI"
+        | None when remaining = 0 -> Or_error.error_string Locale.(get no_response)
         | None ->
           sleep 0.001;
           wait (remaining - 1)

@@ -24,10 +24,12 @@ let measure ~sleep backend =
     | Ocaml_callback -> "OCaml"
   in
   Stdio.printf
-    "%s, мкс (500 CC): p50 %.2f, p95 %.2f, max %.2f\n%!"
-    name
-    stats.p50
-    stats.p95
-    stats.maximum
+    "%s\n%!"
+    (Locale.(render benchmark)
+       ~backend:name
+       ~median:stats.p50
+       ~p95:stats.p95
+       ~maximum:stats.maximum
+       ())
 
 let run ~sleep = List.fold_result all_of_backend ~init:() ~f:(fun () -> measure ~sleep)

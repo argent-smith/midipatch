@@ -27,7 +27,8 @@ Use the local `_opam` switch in the project root. Activate it in fish with
   from hardware. Substitute system operations in regular tests.
 - Keep routes temporary. Verify cleanup on shutdown and exceptions.
 - Work in fish. Run `dune build`, `dune runtest` and markdownlint.
-  Write documentation in English. Keep runtime messages in Russian.
+  Write documentation and commit messages in English. Keep English and
+  Russian application text together in `domain/messages.tsv`.
 - When changing dependencies, check APIs against Context7, DeepWiki and
   installed interfaces. Verify system types against the macOS SDK headers.
 - Keep hardware output tests separate from virtual measurements. Check

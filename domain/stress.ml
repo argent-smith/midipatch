@@ -39,7 +39,7 @@ let route plan =
   in
   match List.filter edges ~f:(fun e -> not (Set.mem targets e.source)) with
   | [ edge ] -> Ok edge
-  | _ -> Or_error.error_string "Для теста нужен один маршрут от контроллера к хабу"
+  | _ -> Or_error.error_string Locale.(get stress_route)
 
 (* The status byte selects control change on channel 16. The repeated seven-bit value
    doubles as an order check. *)
@@ -84,14 +84,15 @@ let programs ~channel samples =
 let responses requests replies =
   if List.length requests <> List.length replies
   then
-    Or_error.errorf
-      "PC: запросов %d, ответов %d"
-      (List.length requests)
-      (List.length replies)
+    Or_error.error_string
+      (Locale.(render pc_mismatch)
+         ~requests:(List.length requests)
+         ~replies:(List.length replies)
+         ())
   else (
     let delays = List.map2_exn replies requests ~f:( -. ) in
     if List.exists delays ~f:(fun d -> Float.(d < 0.))
-    then Or_error.error_string "Ответ PC до запроса"
+    then Or_error.error_string Locale.(get early_pc)
     else Statistics.summarize delays)
 
 (* Verify length independently of the modulo counter. A missing complete cycle would
@@ -104,9 +105,9 @@ let check_controls ~sent samples =
   in
   let received = List.length values in
   if received <> sent
-  then Or_error.errorf "CC: отправлено %d, получено %d" sent received
+  then Or_error.error_string (Locale.(render cc_mismatch) ~sent ~received ())
   else if List.existsi values ~f:(fun i v -> v <> i % 128)
-  then Or_error.error_string "Нарушена последовательность CC"
+  then Or_error.error_string Locale.(get cc_order)
   else Ok ()
 
 (* Preserve capture order. Sorting could hide a reversal or an ambiguous pair of
@@ -117,11 +118,8 @@ let check_order label times =
       if Float.(b > a)
       then loop (index + 1) rest
       else
-        Or_error.errorf
-          "Clock %s #%d: интервал %.4f мс, нарушен порядок меток"
-          label
-          index
-          (b -. a)
+        Or_error.error_string
+          (Locale.(render clock_order) ~label ~index ~delta:(b -. a) ())
     | _ -> Ok ()
   in
   loop 2 times
@@ -130,11 +128,8 @@ let check_delays ~half delays =
   match List.findi delays ~f:(fun _ d -> Float.(d < 0. || d >= half)) with
   | None -> Ok ()
   | Some (i, d) ->
-    Or_error.errorf
-      "Clock #%d: задержка %.4f мс вне диапазона [0, %.4f) мс"
-      (i + 1)
-      d
-      half
+    Or_error.error_string
+      (Locale.(render clock_range) ~index:(i + 1) ~delay:d ~limit:half ())
 
 (* Use the first and last input pulse to estimate the period without assuming a fixed
    tempo. The return window extends by half a period on either side to include
@@ -150,7 +145,7 @@ let observe ~start ~stop input output =
   let src = List.filter input ~f:(fun t -> Float.(t >= start && t < stop)) in
   let pulses = List.length src in
   if pulses < 2
-  then Or_error.error_string "Недостаточно импульсов Clock на входе"
+  then Or_error.error_string Locale.(get few_pulses)
   else (
     let first = List.hd_exn src
     and last = List.last_exn src in
@@ -160,13 +155,15 @@ let observe ~start ~stop input output =
       List.filter output ~f:(fun t -> Float.(t >= first -. half && t < last +. half))
     in
     if pulses <> List.length dst
-    then Or_error.errorf "Clock: вход %d, возврат %d" pulses (List.length dst)
+    then
+      Or_error.error_string
+        (Locale.(render clock_mismatch) ~input:pulses ~output:(List.length dst) ())
     else (
       let delays = List.map2_exn dst src ~f:( -. ) in
       let open Or_error.Monad_infix in
-      check_order "вход" src
+      check_order Locale.(get clock_input) src
       >>= fun () ->
-      check_order "возврат" dst
+      check_order Locale.(get clock_return) dst
       >>= fun () ->
       let outside d = Float.(d < 0. || d >= half) in
       (* Subtracting successive delays cancels timing variation already present at

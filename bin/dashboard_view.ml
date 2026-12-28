@@ -65,10 +65,10 @@ let header ctx t w =
   let count = List.length t.routes in
   let online = List.count t.routes ~f:(fun (_, s) -> Option.is_some (source s)) in
   let tabs =
-    [ Routes, "МАРШРУТЫ", "ПУТИ"
-    ; Pattern, "ПАТТЕРН", "НОТЫ"
-    ; Timeline, "ВРЕМЯ", "СЕТКА"
-    ; Console, "КОНСОЛЬ", "ЛОГ"
+    [ (Routes, Locale.(get routes), Locale.(get routes_short))
+    ; (Pattern, Locale.(get pattern), Locale.(get pattern_short))
+    ; (Timeline, Locale.(get timeline), Locale.(get timeline_short))
+    ; (Console, Locale.(get console), Locale.(get console_short))
     ]
   in
   let wide = w >= 90 in
@@ -87,7 +87,9 @@ let header ctx t w =
       ink
       (Printf.sprintf " %d %s" (i + 1) (if wide then long else short)));
   let x = brand + (4 * stride) in
-  let status = if Option.is_some t.held then "HOLD" else "LIVE" in
+  let status =
+    if Option.is_some t.held then Locale.(get held_status) else Locale.(get live_status)
+  in
   let ink = if Option.is_some t.held || online < count then amber else live in
   fill
     ctx
@@ -127,7 +129,7 @@ let input ctx t l i name =
   let x = l.left + (i * l.stride) in
   fill ctx 2 x (l.stride - 1) (equipment t name) (" " ^ name);
   write ctx 3 x white "NT  CC  PC  CK  +";
-  if l.graph then write ctx 3 (x + 20) violet "ПОТОК / 1с";
+  if l.graph then write ctx 3 (x + 20) violet Locale.(get flow);
   let history =
     List.find_map t.routes ~f:(fun ((edge : Plan.edge), status) ->
       if String.equal edge.source name then source status else None)
@@ -137,10 +139,10 @@ let input ctx t l i name =
 
 let connection = function
   | None -> quiet, "·"
-  | Some (Route.Ready _) -> live, "● подключено"
-  | Some Missing_source -> amber, "○ нет входа"
-  | Some Missing_destination -> amber, "○ нет выхода"
-  | Some Missing_both -> amber, "○ нет обоих"
+  | Some (Route.Ready _) -> live, Locale.(get connected)
+  | Some Missing_source -> amber, Locale.(get no_input)
+  | Some Missing_destination -> amber, Locale.(get no_output)
+  | Some Missing_both -> amber, Locale.(get no_ports)
 
 let output ctx t l i destination =
   let y = l.first_row + i in
@@ -162,7 +164,7 @@ let console ctx t w h top =
     0
     w
     (themed violet panel)
-    (Printf.sprintf " КОНСОЛЬ   /   %02d" (List.length t.log));
+    (Locale.(render console_title) ~count:(List.length t.log) ());
   List.iteri (List.rev lines) ~f:(fun i (time, level, s) ->
     let y = top + 1 + i in
     write ctx y 1 quiet time;
@@ -171,17 +173,21 @@ let console ctx t w h top =
 let footer ctx t w h =
   let hints =
     match t.view with
-    | Routes when t.tree -> "TAB матрица  ↑↓ группы"
-    | Routes -> "TAB дерево  ←→ ↑↓  R"
-    | Pattern -> "←→ каналы  ↑↓ шаги"
-    | Timeline -> "←→ каналы  ↑↓ шаги  +/- масштаб"
-    | Console -> "↑↓ журнал  C очистить"
+    | Routes when t.tree -> Locale.(get tree_hint)
+    | Routes -> Locale.(get matrix_hint)
+    | Pattern -> Locale.(get pattern_hint)
+    | Timeline -> Locale.(get timeline_hint)
+    | Console -> Locale.(get console_hint)
   in
   let ink, line =
     match t.command with
     | Some s -> accent, ": " ^ s ^ "▏"
     | None ->
-      let hold = if Option.is_some t.held then "LIVE" else "HOLD" in
+      let hold =
+        if Option.is_some t.held
+        then Locale.(get live_status)
+        else Locale.(get held_status)
+      in
       quiet, Printf.sprintf " 1–4   SPACE %s   :   Q    %s" hold hints
   in
   fill ctx (h - 1) 0 w (themed ink panel) line
@@ -194,13 +200,13 @@ let route_console ctx t w h bottom =
 
 let routes ctx t w h =
   let l = matrix t w h in
-  write ctx 1 1 violet "МАТРИЦА";
-  write ctx 1 17 quiet "· нет маршрута";
-  write ctx 2 1 violet "ИСТОЧНИК →";
-  write ctx (l.first_row - 1) 1 violet "ПОЛУЧАТЕЛЬ ↓";
+  write ctx 1 1 violet Locale.(get matrix);
+  write ctx 1 17 quiet Locale.(get unrouted);
+  write ctx 2 1 violet Locale.(get input_axis);
+  write ctx (l.first_row - 1) 1 violet Locale.(get output_axis);
   List.iteri l.inputs ~f:(input ctx t l);
   List.iteri l.outputs ~f:(output ctx t l);
-  if List.is_empty t.routes then write ctx 5 1 quiet "Нет маршрутов";
+  if List.is_empty t.routes then write ctx 5 1 quiet Locale.(get no_routes);
   let bottom =
     if List.is_empty t.routes then 5 else l.first_row + List.length l.outputs - 1
   in
@@ -212,14 +218,14 @@ let routes ctx t w h =
       (bottom + 1)
       1
       violet
-      (Printf.sprintf
-         "Входы %d–%d / %d   Выходы %d–%d / %d"
-         (1 + Int.min t.lane l.last_x)
-         (Int.min t.lane l.last_x + List.length l.inputs)
-         (l.last_x + List.length l.inputs)
-         (1 + Int.min t.offset l.last_y)
-         (Int.min t.offset l.last_y + List.length l.outputs)
-         (l.last_y + List.length l.outputs));
+      (Locale.(render viewport)
+         ~first_input:(1 + Int.min t.lane l.last_x)
+         ~last_input:(Int.min t.lane l.last_x + List.length l.inputs)
+         ~inputs:(l.last_x + List.length l.inputs)
+         ~first_output:(1 + Int.min t.offset l.last_y)
+         ~last_output:(Int.min t.offset l.last_y + List.length l.outputs)
+         ~outputs:(l.last_y + List.length l.outputs)
+         ());
   route_console ctx t w h (bottom + Bool.to_int scroll)
 
 (** Fold only unambiguous single-edge roots into a second source.
@@ -293,8 +299,8 @@ let junction i mid last =
 
 let tree_meters ctx t w y names =
   let x = Int.min (label_width names) (w - 31) in
-  write ctx y 1 violet "АКТИВНОСТЬ";
-  write ctx y x white "NT  CC  PC  CK  +   ПОТОК / 1с";
+  write ctx y 1 violet Locale.(get activity);
+  write ctx y x white Locale.(get meters);
   List.iteri names ~f:(fun i name ->
     let row = y + 1 + i in
     put ctx row 1 (clip (equipment t name) (x - 2) name);
@@ -306,7 +312,7 @@ let device ctx t ~inline ~pad y x width online name =
   node ctx t y x width online name;
   if inline
   then (
-    write ctx (y + 1 + pad) (x + 2) violet "NT  CC  PC  CK  +   ПОТОК / 1с";
+    write ctx (y + 1 + pad) (x + 2) violet Locale.(get meters);
     activity ctx ~meters:(x + 2) ~graph:true (y + 2 + pad) (samples t name))
 
 (** Reserve the footer and meters before spending spare rows on whitespace. *)
@@ -325,13 +331,13 @@ let branch ctx t w h count i (root, name, edges) =
     text
       violet
       (if count = 1
-       then "КОММУТАЦИЯ"
-       else Printf.sprintf "КОММУТАЦИЯ   %d/%d" (i + 1) count)
+       then Locale.(get routing)
+       else Locale.(render routing_page) ~page:(i + 1) ~total:count ())
   in
   let x = 1 + Notty.I.width title + 2 in
   put ctx legend 1 title;
-  write ctx legend x accent "━ сигнал";
-  write ctx legend (x + 11) amber "○ нет порта";
+  write ctx legend x accent Locale.(get signal);
+  write ctx legend (x + 11) amber Locale.(get missing_port);
   let mid = last / 2 in
   let y = top + (mid * gap) in
   let names = Option.value_map root ~default:[ name ] ~f:(fun (p, _) -> [ p; name ]) in
@@ -356,9 +362,14 @@ let branch ctx t w h count i (root, name, edges) =
     if gap = 2 && i < last then write ctx (row + 1) (split + 1) (wire history) "│");
   if inline
   then (
-    Option.iter root ~f:(fun _ -> write ctx (y - 1 - pad) 1 violet "ИСТОЧНИК");
-    write ctx (y - 1 - pad) x violet (if Option.is_some root then "УЗЕЛ" else "ИСТОЧНИК");
-    write ctx (top - 1 - pad) dest violet "ПОЛУЧАТЕЛИ";
+    Option.iter root ~f:(fun _ -> write ctx (y - 1 - pad) 1 violet Locale.(get source));
+    write
+      ctx
+      (y - 1 - pad)
+      x
+      violet
+      (if Option.is_some root then Locale.(get hub) else Locale.(get source));
+    write ctx (top - 1 - pad) dest violet Locale.(get destinations);
     route_console ctx t w h (Int.max (top + (last * gap)) (y + 2 + pad)))
   else (
     let bottom = top + (last * gap) in
@@ -371,7 +382,7 @@ let tree ctx t w h =
   let count = List.length all in
   if count = 0
   then (
-    write ctx 2 1 quiet "Нет маршрутов";
+    write ctx 2 1 quiet Locale.(get no_routes);
     route_console ctx t w h 2)
   else (
     let i = Int.min (count - 1) t.offset in
@@ -383,7 +394,7 @@ let draw state (w, h) =
   let t = visible state in
   let ctx = Screen.create (w, h) in
   if w < 56 || h < 9
-  then write ctx 0 0 amber "midipatch   ≥ 56 × 9   q выход"
+  then write ctx 0 0 amber Locale.(get too_small)
   else (
     header ctx t w;
     let top = tracker_bottom h in

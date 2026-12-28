@@ -5,13 +5,23 @@ open Base
 open Patch_domain
 open Cmdliner
 
+(** Resolve the per-user default once so reloads use the same path.
+    A process launched without HOME can still use the account directory. *)
+let default_config =
+  let home =
+    match Stdlib.Sys.getenv_opt "HOME" with
+    | Some path when not (Stdlib.Filename.is_relative path) -> path
+    | _ -> (Unix.getpwuid (Unix.getuid ())).pw_dir
+  in
+  Stdlib.Filename.concat home ".config/midipatch/routes.json"
+
 (** Share the same configuration path option between validation, routing and
     measurement. *)
 let config =
   Arg.(
     value
-    & opt string "config/routes.json"
-    & info [ "c"; "config" ] ~docv:"FILE" ~doc:"Path to the JSON configuration file.")
+    & opt string default_config
+    & info [ "c"; "config" ] ~docv:Locale.(get file_arg) ~doc:Locale.(get config_help))
 
 (** [Main] runs the job on the initial domain. [Separate] moves the entire
     interactive session to a managed domain. *)
@@ -25,30 +35,15 @@ let command name doc term =
   Cmd.v (Cmd.info name ~doc) (Term.map (fun run -> Main, fun ~mgr:_ -> run) term)
 
 (** Disable interactive monitoring even on a terminal. *)
-let plain =
-  Arg.(value & flag & info [ "plain" ] ~doc:"Disable the interactive MIDI monitor.")
+let plain = Arg.(value & flag & info [ "plain" ] ~doc:Locale.(get plain_help))
 
 (** Provide a comparison mode in which rendering and foreign callbacks share the
     initial domain. *)
 let single_domain =
-  Arg.(
-    value
-    & flag
-    & info
-        [ "single-domain" ]
-        ~doc:
-          "Run the dashboard and MIDI callbacks on the same OCaml domain for comparison.")
+  Arg.(value & flag & info [ "single-domain" ] ~doc:Locale.(get single_help))
 
 (** Select the legacy system routing backend and text output. *)
-let thru =
-  Arg.(
-    value
-    & flag
-    & info
-        [ "system-thru" ]
-        ~doc:
-          "Use legacy CoreMIDI Thru with plain logs. Avoid on systems experiencing \
-           MIDIServer crashes.")
+let thru = Arg.(value & flag & info [ "system-thru" ] ~doc:Locale.(get thru_help))
 
 (** Load the plan once for initial startup and retain its path for subsequent
     reloads. *)
@@ -73,26 +68,15 @@ let runloop =
     value
     & vflag
         None
-        [ ( Some true
-          , info
-              [ "runloop" ]
-              ~doc:
-                "Use a dedicated notification domain (default for the multi-domain \
-                 dashboard)." )
-        ; ( Some false
-          , info
-              [ "no-runloop" ]
-              ~doc:"Pump CoreMIDI notifications on the router domain every 100 ms." )
+        [ Some true, info [ "runloop" ] ~doc:Locale.(get observer_help)
+        ; Some false, info [ "no-runloop" ] ~doc:Locale.(get poll_help)
         ])
 
 let start =
   let open Term.Syntax in
   let+ file = config
   and+ diagnostics =
-    Arg.(
-      value
-      & flag
-      & info [ "diagnostics" ] ~doc:"Trace runtime phases and routing fiber wake-up lag.")
+    Arg.(value & flag & info [ "diagnostics" ] ~doc:Locale.(get diagnostics_help))
   and+ runloop = runloop
   and+ plain = plain
   and+ thru = thru
@@ -125,31 +109,25 @@ let start =
 (** The command group returns a deferred job together with its domain policy. *)
 let main =
   let commands =
-    [ command
-        "stress"
-        "Measure live Clock latency and jitter on an existing route. Passive unless \
-         --send is set."
-        (Stress_test.term config)
-    ; command
-        "benchmark"
-        "Compare Thru and OCaml callback latency on virtual ports."
-        Term.(const Benchmark.run)
+    [ command "stress" Locale.(get stress_help) (Stress_test.term config)
+    ; command "benchmark" Locale.(get benchmark_help) Term.(const Benchmark.run)
     ; command
         "devices"
-        "List CoreMIDI ports."
+        Locale.(get devices_help)
         Term.(const (fun ~sleep:_ -> App.devices ()))
-    ; configured "check" "Validate the configuration offline." (fun ~sleep:_ _ plan ->
-        Stdio.printf "Маршрутов: %d\n" (List.length (Plan.edges plan));
-        Ok ())
-    ; configured "routes" "Check route availability." (fun ~sleep:_ _ -> App.routes)
-    ; Cmd.v
-        (Cmd.info
-           "start"
-           ~doc:"Start routing. Send SIGHUP to reload or SIGINT or SIGTERM to stop.")
-        start
+    ; configured
+        "check"
+        Locale.(get check_help)
+        (fun ~sleep:_ _ plan ->
+           Stdio.printf
+             "%s\n%!"
+             (Locale.(render route_count) ~count:(List.length (Plan.edges plan)) ());
+           Ok ())
+    ; configured "routes" Locale.(get routes_help) (fun ~sleep:_ _ -> App.routes)
+    ; Cmd.v (Cmd.info "start" ~doc:Locale.(get start_help)) start
     ]
   in
-  Cmd.group (Cmd.info "midipatch" ~doc:"CoreMIDI routing") commands
+  Cmd.group (Cmd.info "midipatch" ~doc:Locale.(get summary)) commands
 
 (** Foreign read callbacks enter OCaml on domain zero. Supply a monotonic sleep
     function to the job and join any managed domain before returning its result. *)

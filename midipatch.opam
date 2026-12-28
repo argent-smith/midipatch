@@ -18,6 +18,7 @@ depends: [
   "ctypes"
   "ctypes-foreign"
   "yojson"
+  "ocsigen-i18n" {build & >= "6.0.0"}
   "ppx_jane"
   "ppx_yojson_conv"
   "ppx_yojson_conv_lib"

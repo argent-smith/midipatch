@@ -7,12 +7,14 @@ module Traffic = Core_midi.Traffic
 
 let show label (s : Statistics.t) =
   Stdio.printf
-    "%s, мс: p50 %.4f  p95 %.4f  p99 %.4f  max %.4f\n%!"
-    label
-    s.p50
-    s.p95
-    s.p99
-    s.maximum
+    "%s\n%!"
+    (Locale.(render percentiles)
+       ~label
+       ~median:s.p50
+       ~p95:s.p95
+       ~p99:s.p99
+       ~maximum:s.maximum
+       ())
 
 let report trace label ~start ~stop input output =
   let open Or_error.Monad_infix in
@@ -20,10 +22,12 @@ let report trace label ~start ~stop input output =
   >>= fun window ->
   let r = window.stats in
   if window.ambiguous > 0
-  then Stdio.printf "Предварительно по порядку, неоднозначных пар %d\n%!" window.ambiguous;
-  Stdio.printf "%s: %.2f BPM, Clock %d/%d\n" label r.bpm r.pulses r.pulses;
-  show "Задержка" r.latency;
-  show "Добавленный джиттер" r.jitter;
+  then Stdio.printf "%s\n%!" (Locale.(render tentative) ~count:window.ambiguous ());
+  Stdio.printf
+    "%s\n%!"
+    (Locale.(render clock_report) ~label ~bpm:r.bpm ~received:r.pulses ~sent:r.pulses ());
+  show Locale.(get latency) r.latency;
+  show Locale.(get jitter) r.jitter;
   Option.iter trace ~f:(fun t -> Diagnostics.report t ~start ~stop window.pairs);
   window.validation
 
@@ -59,15 +63,15 @@ let inspect trace monitor ~start ~stop ~sent ~response_channel =
     Stress.programs ~channel:16 source
     |> List.filter ~f:(fun t -> Float.(t >= start && t < stop))
   in
-  Stdio.printf "PC на канале 16: %d\n%!" (List.length pcs);
-  let full = report trace "Замер" ~start ~stop input output in
+  Stdio.printf "%s\n%!" (Locale.(render pc_count) ~count:(List.length pcs) ());
+  let full = report trace Locale.(get measurement) ~start ~stop input output in
   let scenes =
     if List.length pcs < 2
     then Ok ()
     else
       report
         trace
-        "Серия PC"
+        Locale.(get pc_burst)
         ~start:(Float.max start (List.hd_exn pcs -. 100.))
         ~stop:(Float.min stop (List.last_exn pcs +. 200.))
         input
@@ -76,12 +80,12 @@ let inspect trace monitor ~start ~stop ~sent ~response_channel =
   let replies =
     Option.value_map response_channel ~default:(Ok ()) ~f:(fun channel ->
       if List.is_empty pcs
-      then Or_error.error_string "Нет запросов PC на канале 16"
+      then Or_error.error_string Locale.(get no_pc)
       else
         Stress.programs ~channel hub
         |> List.filter ~f:(fun t -> Float.(t >= start))
         |> Stress.responses pcs
-        >>| show "Ответ PC")
+        >>| show Locale.(get pc_reply))
   in
   let tail =
     Option.value_map (List.last pcs) ~default:(Ok ()) ~f:(fun last ->
@@ -90,7 +94,7 @@ let inspect trace monitor ~start ~stop ~sent ~response_channel =
       else
         report
           trace
-          "После серии PC"
+          Locale.(get after_pc)
           ~start:(last +. 500.)
           ~stop:(stop -. 100.)
           input
@@ -104,10 +108,12 @@ let inspect trace monitor ~start ~stop ~sent ~response_channel =
       Stress.check_controls ~sent received
       >>| fun () ->
       Stdio.printf
-        "CC 119: %d/%d, %.1f CC/с, порядок сохранён\n%!"
-        sent
-        sent
-        (Float.of_int sent *. 1000. /. (stop -. start)))
+        "%s\n%!"
+        (Locale.(render cc_report)
+           ~received:sent
+           ~sent
+           ~rate:(Float.of_int sent *. 1000. /. (stop -. start))
+           ()))
   in
   Or_error.combine_errors_unit [ full; scenes; tail; replies; controls ]
 
@@ -121,15 +127,24 @@ let background trace ~sleep monitor seconds =
   sleep 0.1;
   Traffic.read monitor
   >>= fun (source, hub) ->
-  report trace "Фон" ~start ~stop (Stress.clocks source) (Stress.clocks hub)
+  report
+    trace
+    Locale.(get baseline)
+    ~start
+    ~stop
+    (Stress.clocks source)
+    (Stress.clocks hub)
 
 (* Keep capturing for another 150 ms after the send deadline. The response and CC
    checks include late arrivals, while Clock analysis uses the original window. *)
 let measure trace ~sleep monitor ~duration ~rate ~response_channel sender =
   Stdio.printf
-    "%s. Замер %d с.\n%!"
-    (if Option.is_some sender then "CC 119, канал 16" else "Без отправки CC")
-    duration;
+    "%s\n%!"
+    (Locale.(render duration)
+       ~mode:
+         (if Option.is_some sender then Locale.(get sending) else Locale.(get passive))
+       ~seconds:duration
+       ());
   let start = Traffic.now monitor in
   let stop = start +. (Float.of_int duration *. 1000.) in
   let sent =
@@ -158,17 +173,19 @@ type options =
 let run { file; pid; baseline; duration; rate; send; response_channel } ~sleep =
   let open Or_error.Monad_infix in
   (if Option.exists response_channel ~f:(fun n -> n < 1 || n > 16)
-   then Or_error.error_string "response-channel: 1–16"
+   then Or_error.error_string Locale.(get response_range)
    else Stress.validate ~baseline ~duration ~rate)
   >>= fun () ->
   App.load file
   >>= Stress.route
   >>= fun (edge : Plan.edge) ->
   Stdio.printf
-    "%s → %s. Фоновый замер %d с, не переключайте сцены.\n%!"
-    edge.source
-    edge.destination
-    baseline;
+    "%s\n%!"
+    (Locale.(render baseline_prompt)
+       ~source:edge.source
+       ~destination:edge.destination
+       ~seconds:baseline
+       ());
   Traffic.with_monitor edge (fun monitor ->
     Diagnostics.with_trace
       ~sleep
@@ -183,27 +200,17 @@ let run { file; pid; baseline; duration; rate; send; response_channel } ~sleep =
 let integer name default doc =
   Arg.(value & opt int default & info [ name ] ~docv:"N" ~doc)
 
-let baseline = integer "baseline" 12 "Baseline seconds (1–60)."
-let duration = integer "duration" 60 "Measurement seconds (1–300)."
-let rate = integer "rate" 500 "Target CC messages per second (1–1000)."
+let baseline = integer "baseline" 12 Locale.(get baseline_help)
+let duration = integer "duration" 60 Locale.(get duration_help)
+let rate = integer "rate" 500 Locale.(get rate_help)
 
 let response_channel =
   Arg.(
     value
     & opt (some int) None
-    & info
-        [ "response-channel" ]
-        ~docv:"CH"
-        ~doc:
-          "Expect one returning PC on CH (1–16) per channel 16 PC and report its latency.")
+    & info [ "response-channel" ] ~docv:"CH" ~doc:Locale.(get response_help))
 
-let send =
-  Arg.(
-    value
-    & flag
-    & info
-        [ "send" ]
-        ~doc:"Send real CC 119 on channel 16 to the hub. Check downstream devices first.")
+let send = Arg.(value & flag & info [ "send" ] ~doc:Locale.(get send_help))
 
 let term config =
   let open Term.Syntax in
@@ -212,10 +219,7 @@ let term config =
     Arg.(
       value
       & opt (some int) None
-      & info
-          [ "trace-pid" ]
-          ~docv:"PID"
-          ~doc:"Correlate Clock with a local router started with --diagnostics.")
+      & info [ "trace-pid" ] ~docv:"PID" ~doc:Locale.(get trace_help))
   and+ baseline = baseline
   and+ duration = duration
   and+ rate = rate

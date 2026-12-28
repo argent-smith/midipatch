@@ -7,7 +7,7 @@ snapshot of the current routes. An OCaml fiber owns changes to that
 snapshot. A slow topology refresh can delay a reconnection without
 making every note wait for the next refresh.
 
-Read this guide alongside the [command reference](../README.md), the
+Read this guide alongside the [command reference](routing.md), the
 [odoc chapter](architecture.mld) and the [measurement log](stress.md).
 Run `make doc-open` for the local API and annotated sources. The diagrams
 below use Mermaid. The OCaml excerpts come from the linked files and

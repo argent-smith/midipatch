@@ -1,6 +1,7 @@
 (** The terminal owns its model. Only the routing domain touches the relay. *)
 
 open Base
+module Locale = Patch_domain.Locale
 open Dashboard_model
 module Midi = Core_midi.Client
 
@@ -42,14 +43,14 @@ let execute t ~quit ~reload = function
   | "q" | "quit" -> quit ()
   | "r" | "reload" ->
     reload ();
-    log t Info "Запрошено перечитывание конфигурации"
+    log t Info Locale.(get reload_requested)
   | "c" | "clear" ->
     t.log <- [];
     t.back <- 0;
     Option.iter t.held ~f:(fun h -> h.log <- [])
-  | "help" | "?" -> log t Midi_event "1–4   freeze   reload   clear   quit   help"
+  | "help" | "?" -> log t Midi_event Locale.(get commands)
   | "" -> ()
-  | _ -> log t Warning "Неизвестная команда. Справка — :help"
+  | _ -> log t Warning Locale.(get unknown_command)
 
 type action =
   | Execute of string

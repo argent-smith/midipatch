@@ -2,6 +2,7 @@
     arguments must remain valid for the duration of each foreign call. *)
 
 open Base
+module Locale = Patch_domain.Locale
 open Ctypes
 
 (** Resolve system symbols when a client is requested so offline validation can run
@@ -50,7 +51,7 @@ module Make () = struct
   (** Pass an owned, non-null reference to a callback and release it on every exit
       path. Never pass a borrowed constant. *)
   let with_cf v f =
-    if is_null v then failwith "Пустой объект CoreFoundation";
+    if is_null v then failwith Locale.(get null_object);
     Exn.protect ~finally:(fun () -> release v) ~f:(fun () -> f v)
 
   (** Register an optional topology notification callback. Retain the closure until
@@ -100,7 +101,7 @@ module Make () = struct
     with_cf !@value (fun s ->
       let buf = allocate_n char ~count:4096 in
       if not (get_string s buf (Signed.Long.of_int 4096) utf8)
-      then failwith "Ошибка чтения имени";
+      then failwith Locale.(get read_name);
       coerce (ptr char) string buf)
 
   (** Build a fresh enumeration function for the requested endpoint direction.

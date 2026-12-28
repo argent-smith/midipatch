@@ -1,0 +1,130 @@
+available	available	доступен
+missing_source	missing source	нет источника
+missing_destination	missing destination	нет получателя
+missing_both	both ports missing	нет обоих портов
+routing_error	Routing error: {{reason}}	Ошибка маршрутизации: {{reason}}
+benchmark	{{backend}}, µs (500 CC): p50 {{median %.2f}}, p95 {{p95 %.2f}}, max {{maximum %.2f}}	{{backend}}, мкс (500 CC): p50 {{median %.2f}}, p95 {{p95 %.2f}}, max {{maximum %.2f}}
+reload_requested	Configuration reload requested	Запрошено перечитывание конфигурации
+commands	Commands: 1–4   freeze   reload   clear   quit   help	Команды: 1–4   freeze   reload   clear   quit   help
+unknown_command	Unknown command. Type :help for help	Неизвестная команда. Справка — :help
+routes	ROUTES	МАРШРУТЫ
+routes_short	PATH	ПУТИ
+pattern	PATTERN	ПАТТЕРН
+pattern_short	NOTES	НОТЫ
+timeline	TIMELINE	ВРЕМЯ
+timeline_short	TIME	СЕТКА
+console	CONSOLE	КОНСОЛЬ
+console_short	LOG	ЛОГ
+flow	FLOW / 1s	ПОТОК / 1с
+connected	● connected	● подключено
+no_input	○ no input	○ нет входа
+no_output	○ no output	○ нет выхода
+no_ports	○ both missing	○ нет обоих
+console_title	 CONSOLE   /   {{count %02d}}	 КОНСОЛЬ   /   {{count %02d}}
+tree_hint	TAB matrix  ↑↓ groups	TAB матрица  ↑↓ группы
+matrix_hint	TAB tree  ←→ ↑↓  R	TAB дерево  ←→ ↑↓  R
+pattern_hint	←→ channels  ↑↓ steps	←→ каналы  ↑↓ шаги
+timeline_hint	←→ channels  ↑↓ steps  +/- zoom	←→ каналы  ↑↓ шаги  +/- масштаб
+console_hint	↑↓ log  C clear	↑↓ журнал  C очистить
+matrix	MATRIX	МАТРИЦА
+unrouted	· no route	· нет маршрута
+input_axis	SOURCE →	ИСТОЧНИК →
+output_axis	DESTINATION ↓	ПОЛУЧАТЕЛЬ ↓
+no_routes	No routes	Нет маршрутов
+viewport	Inputs {{first_input %d}}–{{last_input %d}} / {{inputs %d}}   Outputs {{first_output %d}}–{{last_output %d}} / {{outputs %d}}	Входы {{first_input %d}}–{{last_input %d}} / {{inputs %d}}   Выходы {{first_output %d}}–{{last_output %d}} / {{outputs %d}}
+activity	ACTIVITY	АКТИВНОСТЬ
+meters	NT  CC  PC  CK  +   FLOW / 1s	NT  CC  PC  CK  +   ПОТОК / 1с
+routing	ROUTING	КОММУТАЦИЯ
+routing_page	ROUTING   {{page %d}}/{{total %d}}	КОММУТАЦИЯ   {{page %d}}/{{total %d}}
+signal	━ signal	━ сигнал
+missing_port	○ missing port	○ нет порта
+source	SOURCE	ИСТОЧНИК
+hub	HUB	УЗЕЛ
+destinations	DESTINATIONS	ПОЛУЧАТЕЛИ
+too_small	midipatch   ≥ 56 × 9   q quit	midipatch   ≥ 56 × 9   q выход
+trace_file	Diagnostics PID {{pid %d}}, file {{path}}	Диагностика PID {{pid %d}}, файл {{path}}
+clock_overlap	Clock #{{index %d}} t={{time %.4f}} ms Δ={{delta %.4f}} ms, overlaps (ms): {{spans}}	Clock #{{index %d}} t={{time %.4f}} мс Δ={{delta %.4f}} мс, пересечения (мс): {{spans}}
+none_found	none	нет
+frames	{{stage}}: frames {{count %d}}, max {{longest %.4f}} ms, overlaps with delays ≥100 ms {{hits %d}}/{{total %d}}	{{stage}}: кадров {{count %d}}, max {{longest %.4f}} мс, пересечений с опозданиями ≥100 мс {{hits %d}}/{{total %d}}
+gc	GC/STW phases {{phases %d}}, wake-ups {{wakes %d}}, lost trace events {{lost %d}}	Фаз GC/STW {{phases %d}}, пробуждений {{wakes %d}}, потери трассы {{lost %d}}
+no_eio	No Eio markers. Check the PID and --diagnostics	Нет меток Eio, проверьте PID и --diagnostics
+lag	Eio wake-up lag, ms: p95 {{p95 %.4f}} p99 {{p99 %.4f}} max {{maximum %.4f}}	Опоздание Eio, мс: p95 {{p95 %.4f}} p99 {{p99 %.4f}} max {{maximum %.4f}}
+late_count	Delays ≥100 ms: {{count %d}}	Опозданий ≥100 мс: {{count %d}}
+file_arg	FILE	ФАЙЛ
+config_help	Path to the JSON configuration file.	Путь к файлу конфигурации JSON.
+plain_help	Disable the interactive MIDI monitor.	Отключить интерактивный монитор MIDI.
+single_help	Run the dashboard and MIDI callbacks on the same OCaml domain for comparison.	Для сравнения запустить панель и обработчики MIDI в одном домене OCaml.
+thru_help	Use legacy CoreMIDI Thru with plain logs. Avoid on systems experiencing MIDIServer crashes.	Использовать устаревший CoreMIDI Thru с текстовым журналом. Избегайте этого режима при сбоях MIDIServer.
+observer_help	Use a dedicated notification domain (default for the multi-domain dashboard).	Обрабатывать уведомления в отдельном домене (по умолчанию для многодоменной панели).
+poll_help	Pump CoreMIDI notifications on the router domain every 100 ms.	Обрабатывать уведомления CoreMIDI в домене маршрутизации каждые 100 мс.
+diagnostics_help	Trace runtime phases and routing fiber wake-up lag.	Записывать фазы работы и задержки пробуждения файбера маршрутизации.
+stress_help	Measure live Clock latency and jitter on an existing route. Passive unless --send is set.	Измерить задержку и джиттер Clock на действующем маршруте. Без --send ничего не отправляется.
+benchmark_help	Compare Thru and OCaml callback latency on virtual ports.	Сравнить задержку Thru и обработчика OCaml на виртуальных портах.
+devices_help	List CoreMIDI ports.	Вывести список портов CoreMIDI.
+check_help	Validate the configuration offline.	Проверить конфигурацию без подключения к MIDI.
+route_count	Routes: {{count %d}}	Маршрутов: {{count %d}}
+routes_help	Check route availability.	Проверить доступность маршрутов.
+start_help	Start routing. Send SIGHUP to reload or SIGINT or SIGTERM to stop.	Включить маршрутизацию. SIGHUP перечитывает настройки, SIGINT и SIGTERM останавливают программу.
+summary	CoreMIDI routing	Маршрутизация CoreMIDI
+percentiles	{{label}}, ms: p50 {{median %.4f}}  p95 {{p95 %.4f}}  p99 {{p99 %.4f}}  max {{maximum %.4f}}	{{label}}, мс: p50 {{median %.4f}}  p95 {{p95 %.4f}}  p99 {{p99 %.4f}}  max {{maximum %.4f}}
+tentative	Tentative pairing by order, ambiguous pairs: {{count %d}}	Предварительно по порядку, неоднозначных пар {{count %d}}
+clock_report	{{label}}: {{bpm %.2f}} BPM, Clock {{received %d}}/{{sent %d}}	{{label}}: {{bpm %.2f}} BPM, Clock {{received %d}}/{{sent %d}}
+latency	Latency	Задержка
+jitter	Added jitter	Добавленный джиттер
+pc_count	PC on channel 16: {{count %d}}	PC на канале 16: {{count %d}}
+measurement	Measurement	Замер
+pc_burst	PC burst	Серия PC
+no_pc	No PC requests on channel 16	Нет запросов PC на канале 16
+pc_reply	PC response	Ответ PC
+after_pc	After PC burst	После серии PC
+cc_report	CC 119: {{received %d}}/{{sent %d}}, {{rate %.1f}} CC/s, order preserved	CC 119: {{received %d}}/{{sent %d}}, {{rate %.1f}} CC/с, порядок сохранён
+baseline	Baseline	Фон
+duration	{{mode}}. Measuring for {{seconds %d}} s.	{{mode}}. Замер {{seconds %d}} с.
+sending	CC 119, channel 16	CC 119, канал 16
+passive	No CC output	Без отправки CC
+response_range	response-channel must be between 1 and 16	response-channel должен быть от 1 до 16
+baseline_prompt	{{source}} → {{destination}}. Baseline for {{seconds %d}} s. Do not switch scenes.	{{source}} → {{destination}}. Фоновый замер {{seconds %d}} с, не переключайте сцены.
+baseline_help	Baseline seconds (1–60).	Длительность фонового замера в секундах (1–60).
+duration_help	Measurement seconds (1–300).	Длительность замера в секундах (1–300).
+rate_help	Target CC messages per second (1–1000).	Целевое число сообщений CC в секунду (1–1000).
+response_help	Expect one returning PC on CH (1–16) per channel 16 PC and report its latency.	Ожидать один ответ PC на канале CH (1–16) на каждый PC канала 16 и измерять задержку.
+send_help	Send real CC 119 on channel 16 to the hub. Check downstream devices first.	Отправлять реальные CC 119 на канале 16 в хаб. Сначала проверьте настройки получателей.
+trace_help	Correlate Clock with a local router started with --diagnostics.	Сопоставить Clock с данными локального маршрутизатора, запущенного с --diagnostics.
+free	FREE  /  EVENTS  ×{{scale %d}}	FREE  /  ПО СОБЫТИЯМ  ×{{scale %d}}
+overflow	OVERLOAD	ПЕРЕГРУЗКА
+waiting	Waiting for notes, CC or PC…	Ожидание нот, CC или PC…
+channel	 CHANNEL	 КАНАЛ
+null_object	Null CoreFoundation object	Пустой объект CoreFoundation
+read_name	Failed to read the port name	Ошибка чтения имени
+wrong_loop	Notification on an unexpected CFRunLoop	Уведомление на чужом CFRunLoop
+early_exit	CFRunLoop exited early	CFRunLoop завершился досрочно
+no_response	No response from CoreMIDI	Нет ответа CoreMIDI
+port_missing	Port not found: {{name}}	Нет порта {{name}}
+timestamp	CoreMIDI: missing timestamp	CoreMIDI: отсутствует метка времени
+buffer_full	MIDI buffer overflow	Переполнение буфера MIDI
+invalid_port	Invalid port name: {{key}}	Некорректное имя порта {{key}}
+duplicate_device	Duplicate device: {{key}}	Повтор устройства {{key}}
+devices_object	devices must be a JSON object	devices должен быть объектом JSON
+schema_error	Invalid JSON schema. {{detail}}	Ошибка схемы JSON. {{detail}}
+unknown_port	Unknown port: {{key}}	Неизвестный порт {{key}}
+no_targets	No destinations for {{name}}	Нет получателей для {{name}}
+ambiguous	Ambiguous port name: {{name}}	Неоднозначное имя порта {{name}}
+cycle	Cycle through {{name}}	Цикл через {{name}}
+duplicate_route	Duplicate route	Повтор маршрута
+empty_sample	Empty sample	Пустая выборка
+stress_route	The test requires one route from the controller to the hub	Для теста нужен один маршрут от контроллера к хабу
+pc_mismatch	PC: {{requests %d}} requests, {{replies %d}} responses	PC: запросов {{requests %d}}, ответов {{replies %d}}
+early_pc	PC response before request	Ответ PC до запроса
+cc_mismatch	CC: {{sent %d}} sent, {{received %d}} received	CC: отправлено {{sent %d}}, получено {{received %d}}
+cc_order	CC messages out of order	Нарушена последовательность CC
+clock_order	Clock {{label}} #{{index %d}}: interval {{delta %.4f}} ms, timestamps out of order	Clock {{label}} #{{index %d}}: интервал {{delta %.4f}} мс, нарушен порядок меток
+clock_range	Clock #{{index %d}}: latency {{delay %.4f}} ms outside [0, {{limit %.4f}}) ms	Clock #{{index %d}}: задержка {{delay %.4f}} мс вне диапазона [0, {{limit %.4f}}) мс
+few_pulses	Not enough input Clock pulses	Недостаточно импульсов Clock на входе
+clock_mismatch	Clock: input {{input %d}}, return {{output %d}}	Clock: вход {{input %d}}, возврат {{output %d}}
+clock_input	input	вход
+clock_return	return	возврат
+live_status	LIVE	ЭФИР
+held_status	HOLD	ПАУЗА
+row_label	ROW	ШАГ
+note_columns	NOTE VEL PC  CC  VAL	НОТА VEL PC  CC  ЗНАЧ
+read_error	Cannot read {{file}}: {{reason}}	Не удалось прочитать {{file}}: {{reason}}

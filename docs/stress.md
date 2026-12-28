@@ -27,12 +27,15 @@ several inputs. Pass it as `CONFIG=path` or `-c path`.
 
 ```fish
 make stress SEND=1 BASELINE=12 DURATION=60 RATE=500 RESPONSE_CHANNEL=8
-dune exec midipatch -- stress --send --response-channel 8
+dune exec midipatch -- stress -c config/routes.json --send --response-channel 8
 ```
+
+Make uses `config/routes.json`. The CLI uses `~/.config/midipatch/routes.json`
+unless you pass `-c`. Use the same plan for routing and measurement.
 
 | CLI | Make | Default | Meaning |
 | --- | --- | --- | --- |
-| `--config` | `CONFIG` | `config/routes.json` | Port names and routes |
+| `--config` | `CONFIG` | See above | Routes |
 | `--baseline` | `BASELINE` | 12 | Passive seconds, 1–60 |
 | `--duration` | `DURATION` | 60 | Measurement seconds, 1–300 |
 | `--rate` | `RATE` | 500 | Target CC/s, 1–1000 |

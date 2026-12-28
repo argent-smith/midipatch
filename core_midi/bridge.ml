@@ -3,6 +3,7 @@
 module Make () = struct
   module Native = Native.Make ()
   open Base
+  module Locale = Patch_domain.Locale
 
   type t =
     { wake : Eio.Semaphore.t
@@ -28,7 +29,7 @@ module Make () = struct
   let await t =
     Eio.Semaphore.acquire t.wake;
     let at = Atomic.exchange t.pending None in
-    if Atomic.get t.wrong_loop then failwith "Уведомление на чужом CFRunLoop";
+    if Atomic.get t.wrong_loop then failwith Locale.(get wrong_loop);
     Option.value_exn at
 
   (** Serialize stop requests with source invalidation. The lock is never
@@ -55,8 +56,7 @@ module Make () = struct
         (fun () ->
            Eio.Promise.resolve publish ();
            if start then run ();
-           if not (locked (fun () -> !stopping))
-           then failwith "CFRunLoop завершился досрочно")
+           if not (locked (fun () -> !stopping)) then failwith Locale.(get early_exit))
         ~finally:(fun () -> locked (fun () -> request := Fn.ignore))
     in
     let owner () =

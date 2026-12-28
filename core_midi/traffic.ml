@@ -19,7 +19,9 @@ let find ports name =
   let open Or_error.Monad_infix in
   Endpoint.find (Endpoint.index ports) name
   >>= fun endpoint ->
-  Or_error.of_option endpoint ~error:(Error.createf "Нет порта %s" name)
+  Or_error.of_option
+    endpoint
+    ~error:(Error.of_string (Locale.(render port_missing) ~name ()))
 
 (* MIDIPacketList is packed. Copy the header before reading unaligned timestamps. *)
 
@@ -32,10 +34,10 @@ let receive ms samples failure packets _ _ =
       let events = Stress.decode ~at:(ms ticks) payload in
       if not (List.is_empty events)
       then (
-        if Int64.equal ticks 0L then failwith "CoreMIDI: отсутствует метка времени";
+        if Int64.equal ticks 0L then failwith Locale.(get timestamp);
         let size, rev = Atomic.get samples in
         let size = size + List.length events in
-        if size > 500000 then failwith "Переполнение буфера MIDI";
+        if size > 500000 then failwith Locale.(get buffer_full);
         Atomic.set samples (size, List.rev_append events rev)))
   with
   | exn -> Atomic.set failure (Some (Error.of_exn exn))

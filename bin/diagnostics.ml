@@ -2,6 +2,7 @@
     correlates them. No instrumentation runs inside a MIDI read callback. *)
 open Base
 
+module Locale = Patch_domain.Locale
 module R = Runtime_events
 
 type R.User.tag += Wake_lag
@@ -54,9 +55,11 @@ let with_probe ~sleep enabled run =
   else (
     R.start ();
     Stdio.eprintf
-      "Диагностика PID %d, файл %s\n%!"
-      (Unix.getpid ())
-      (Option.value_exn (R.path ()));
+      "%s\n%!"
+      (Locale.(render trace_file)
+         ~pid:(Unix.getpid ())
+         ~path:(Option.value_exn (R.path ()))
+         ());
     Eio.Switch.run (fun sw ->
       Eio.Fiber.fork_daemon ~sw (heartbeat sleep);
       Atomic.set active true;
@@ -176,11 +179,16 @@ let details spans (i, (a, b)) =
       Printf.sprintf "%s/D%d %.4f" label s.ring (duration s))
   in
   Stdio.printf
-    "Clock #%d t=%.4f мс Δ=%.4f мс, пересечения (мс): %s\n%!"
-    (i + 1)
-    a
-    (b -. a)
-    (if List.is_empty labels then "нет" else String.concat ~sep:", " labels)
+    "%s\n%!"
+    (Locale.(render clock_overlap)
+       ~index:(i + 1)
+       ~time:a
+       ~delta:(b -. a)
+       ~spans:
+         (if List.is_empty labels
+          then Locale.(get none_found)
+          else String.concat ~sep:", " labels)
+       ())
 
 (** Count each late wake once, even when several frames intersect it. *)
 let frame_report stage frames wakes =
@@ -197,12 +205,14 @@ let frame_report stage frames wakes =
       List.count wakes ~f:(fun w -> List.exists matches ~f:(overlap w.first w.last))
     in
     Stdio.printf
-      "%s: кадров %d, max %.4f мс, пересечений с опозданиями ≥100 мс %d/%d\n%!"
-      (stage_name stage)
-      (List.length matches)
-      longest
-      hits
-      (List.length wakes))
+      "%s\n%!"
+      (Locale.(render frames)
+         ~stage:(stage_name stage)
+         ~count:(List.length matches)
+         ~longest
+         ~hits
+         ~total:(List.length wakes)
+         ()))
 
 let report ((state, drain) : t) ~start ~stop pairs =
   drain ();
@@ -220,23 +230,23 @@ let report ((state, drain) : t) ~start ~stop pairs =
       | _ -> false)
   in
   Stdio.printf
-    "Фаз GC/STW %d, пробуждений %d, потери трассы %d\n%!"
-    (List.length phases)
-    (List.length wakes)
-    state.lost;
+    "%s\n%!"
+    (Locale.(render gc)
+       ~phases:(List.length phases)
+       ~wakes:(List.length wakes)
+       ~lost:state.lost
+       ());
   if List.is_empty wakes
-  then Stdio.eprintf "Нет меток Eio, проверьте PID и --diagnostics\n%!"
+  then Stdio.eprintf "%s\n%!" Locale.(get no_eio)
   else (
     let stats =
       Patch_domain.Statistics.summarize (List.map wakes ~f:duration) |> Or_error.ok_exn
     in
     Stdio.printf
-      "Опоздание Eio, мс: p95 %.4f p99 %.4f max %.4f\n%!"
-      stats.p95
-      stats.p99
-      stats.maximum);
+      "%s\n%!"
+      (Locale.(render lag) ~p95:stats.p95 ~p99:stats.p99 ~maximum:stats.maximum ()));
   let slow = List.filter wakes ~f:(fun w -> Float.(duration w >= 100.)) in
-  Stdio.printf "Опозданий ≥100 мс: %d\n%!" (List.length slow);
+  Stdio.printf "%s\n%!" (Locale.(render late_count) ~count:(List.length slow) ());
   List.iter [ Prepare; Present ] ~f:(fun stage -> frame_report stage frames slow);
   let size (_, (a, b)) = Float.abs (b -. a) in
   let ranked =

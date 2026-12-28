@@ -31,4 +31,4 @@ let find index name =
   match Map.find_multi index name with
   | [] -> Ok None
   | [ id ] -> Ok (Some id)
-  | _ -> Or_error.errorf "Неоднозначное имя порта %s" name
+  | _ -> Or_error.error_string (Locale.(render ambiguous) ~name ())

@@ -34,13 +34,14 @@ let decode_devices = function
       | key, `String name
         when (not (String.is_empty (String.strip name)))
              && not (String.is_empty (String.strip key)) -> Ok (key, name)
-      | key, _ -> Or_error.errorf "Некорректное имя порта %s" key)
+      | key, _ -> Or_error.error_string (Locale.(render invalid_port) ~key ()))
     |> Or_error.combine_errors
     >>= fun pairs ->
     (match Map.of_alist (module String) pairs with
      | `Ok devices -> Ok devices
-     | `Duplicate_key key -> Or_error.errorf "Повтор устройства %s" key)
-  | _ -> Or_error.error_string "devices должен быть объектом JSON"
+     | `Duplicate_key key ->
+       Or_error.error_string (Locale.(render duplicate_device) ~key ()))
+  | _ -> Or_error.error_string Locale.(get devices_object)
 
 let decode json =
   try Ok (Raw.t_of_yojson json) with
@@ -50,7 +51,7 @@ let decode json =
       | Failure msg -> msg
       | exn -> Exn.to_string exn
     in
-    Or_error.errorf "Ошибка схемы JSON. %s" detail
+    Or_error.error_string (Locale.(render schema_error) ~detail ())
 
 (* Both ends of each edge can fail independently. Collect lookup errors across the
    entire fan-out before checking the graph for cycles. *)
@@ -62,12 +63,12 @@ let parse json =
   let find key =
     Or_error.of_option
       (Map.find devices key)
-      ~error:(Error.createf "Неизвестный порт %s" key)
+      ~error:(Error.of_string (Locale.(render unknown_port) ~key ()))
   in
   List.map config.routes ~f:(fun (r : Raw.route) ->
     let destinations =
       if List.is_empty r.targets
-      then Or_error.errorf "Нет получателей для %s" r.from
+      then Or_error.error_string (Locale.(render no_targets) ~name:r.from ())
       else List.map r.targets ~f:find |> Or_error.combine_errors
     in
     Or_error.map2 (find r.from) destinations ~f:(fun source ->

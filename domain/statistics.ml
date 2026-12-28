@@ -17,7 +17,7 @@ let summarize samples =
   let values = List.sort samples ~compare:Float.compare |> List.to_array in
   let n = Array.length values in
   if n = 0
-  then Or_error.error_string "Пустая выборка"
+  then Or_error.error_string Locale.(get empty_sample)
   else (
     let p50 = (values.((n - 1) / 2) +. values.(n / 2)) /. 2. in
     Ok
