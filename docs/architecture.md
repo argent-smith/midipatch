@@ -19,6 +19,7 @@ assume the surrounding modules and local bindings.
 | --- | --- |
 | What does the router actually send? | [Packet delivery](#packet-delivery) |
 | What runs on each domain? | [Domains and fibers](#domains-and-fibers) |
+| How does the TUI update? | [Dashboard architecture](dashboard.md) |
 | How does hot-plug work? | [Notifications](#notifications) |
 | What survives a failed reload? | [Reconciliation](#reconciliation) |
 | Why mix Base and Stdlib? | [Library choices](#library-choices) |
@@ -302,6 +303,8 @@ Pattern and timeline project those same immutable rows. Holding the
 display retains a snapshot while the terminal continues draining the
 mailbox. No keyboard navigation command needs a CoreMIDI call.
 
+The [dashboard guide](dashboard.md) traces the event-driven MVC design,
+including keyboard actions, held snapshots and incremental rendering.
 The terminal domain owns the model, keyboard decoder and Notty calls.
 [Screen.diff](../bin/screen.ml) compares positioned Notty fields with
 the previous frame. Stable rows emit nothing. Changed geometry replaces

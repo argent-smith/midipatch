@@ -106,6 +106,8 @@ checkout plan into your user directory.
   API documentation and releases.
 - [Architecture](docs/architecture.md) explains CoreMIDI, Eio and the
   routing lifecycle.
+- [Dashboard architecture](docs/dashboard.md) follows keyboard and MIDI
+  events from the controller to the incremental terminal renderer.
 - [Timing measurements](docs/stress.md) describes the test setup and
   recorded latency and jitter.
 
