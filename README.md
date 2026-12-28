@@ -24,6 +24,23 @@ Use `make build` to compile the project. Make uses the local switch even in
 a fresh shell. Run `make clean` to remove build artifacts while keeping the
 switch and your configuration.
 
+## Continuous integration and releases
+
+[GitHub Actions](https://github.com/argent-smith/midipatch/actions)
+checks pull requests, pushes to main and manual runs on macOS 26 with
+Apple Silicon and OCaml 5.5.2. It builds the CLI and API reference,
+checks formatting, Markdown and generated opam metadata, and runs the
+hardware-independent tests. It does not start the MIDI router.
+
+Each successful build keeps the CLI archive, offline documentation and
+SHA-256 checksums for 14 days. Run `shasum -a 256 -c SHA256SUMS` in the
+downloaded artifact directory. The CLI requires Homebrew libffi on Apple
+Silicon (`brew install libffi`). The binary is not notarized.
+
+Pushing a stable version tag such as `v1.2.3` runs the same checks and
+creates a draft GitHub Release with the verified archives. Review the
+generated notes and attachments before publishing the draft manually.
+
 ## Source documentation
 
 Install the documentation tools once in the local switch. The following
