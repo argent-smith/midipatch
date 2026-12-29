@@ -6,10 +6,26 @@ probe=_build/default/experiments/runloop/probe.exe
 cli=_build/default/bin/main.exe
 bounded() { perl -e 'alarm 45; exec @ARGV or die $!' "$@"; }
 bounded "$cli" devices >/dev/null || { echo "CoreMIDI unavailable" >&2; exit 1; }
-bounded "$probe" --cycles 2
-bounded "$probe" --burst
-bounded "$probe" --cancel
-bounded "$probe" --poll --cycles 2
+run_probe() {
+  local output rc
+  if output=$(bounded "$probe" "$@" 2>&1); then
+    printf '%s\n' "$output"
+    return
+  else
+    rc=$?
+  fi
+  printf '%s\n' "$output" >&2
+  if [[ "$output" != *'Failure("midipatch run-loop observer (-304)")'* ]]; then
+    return "$rc"
+  fi
+  echo "CoreMIDI client unavailable (-304), retrying once" >&2
+  sleep 2
+  bounded "$probe" "$@"
+}
+run_probe --cycles 2
+run_probe --burst
+run_probe --cancel
+run_probe --poll --cycles 2
 tmp=$(mktemp -d)
 export MP_TEST_LOG="$tmp/router.log"
 cleanup() {

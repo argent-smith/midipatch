@@ -2,7 +2,7 @@
 set -euo pipefail
 test "$(uname -m)" = arm64
 bin=_build/default/bin/main.exe
-lipo -verify_arch arm64 "$bin"
+lipo "$bin" -verify_arch arm64
 otool -L "$bin"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
