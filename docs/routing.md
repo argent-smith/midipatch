@@ -86,7 +86,7 @@ Ctypes registers incoming MIDI threads on the main domain. They forward
 packets using an atomic snapshot of the routing table. The dashboard
 reads activity counters without blocking the forwarding thread on I/O.
 
-The [dedicated notification domain](architecture.md#native-run-loop)
+The [dedicated notification domain](https://github.com/argent-smith/midipatch/blob/main/docs/architecture.md#native-run-loop)
 is enabled by default for the multi-domain dashboard. Use
 `make run RUNLOOP=0` or `midipatch start --no-runloop` for `TUI / 3D`.
 Plain, redirected, single-domain and system Thru modes keep polling by
@@ -199,5 +199,7 @@ Run `make stress` alongside the existing router to compare controller and
 hub timestamps. The default is passive. `make stress SEND=1` sends real
 CC 119 on channel 16. Check the target and downstream MIDI settings first.
 
-See the [stress test guide and measured results](stress.md) for the
+See the [stress test guide and measured results][stress-guide] for the
 120 and 180 BPM runs, CLI options and timing definitions.
+
+[stress-guide]: https://github.com/argent-smith/midipatch/blob/main/docs/stress.md

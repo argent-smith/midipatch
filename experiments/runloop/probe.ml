@@ -1,4 +1,4 @@
-(** Isolated topology test. No packet injection or system Thru connections. *)
+(** Virtual topology and packet tests. No system Thru connections. *)
 
 open Base
 module Bridge = Bridge.Make ()
@@ -188,11 +188,8 @@ let pair env =
     cycle client;
     cycle client)
 
-(** Synthetic clocks from two unique virtual sources. The second stream
-    simulates a return. It is not a measurement of relay performance. *)
-let clocks env =
-  let sleep = Eio.Time.sleep (Eio.Stdenv.clock env) in
-  let prefix = Printf.sprintf "MP-Diag-%Ld" (B.timestamp ()) in
+(** Allocate a reusable one-byte Clock packet for a virtual source. *)
+let make_pulse () =
   let absolute =
     Ctypes.(Foreign.foreign "mach_absolute_time" (void @-> returning uint64_t))
   in
@@ -204,6 +201,75 @@ let clocks env =
     then failwith "MIDIPacketListAdd";
     B.check "MIDIReceived" (B.inject id packet)
   in
+  pulse
+
+(** Synchronize with the real router's plain log, including the offline
+    transition. The caller bounds the lifetime of the whole fixture. *)
+let rec wait_until sleep ready =
+  if not (ready ())
+  then (
+    sleep 0.05;
+    wait_until sleep ready)
+
+(** The packed packet list starts with a count, then eight timestamp bytes
+    and a two-byte payload length. Reject batched or multi-byte messages. *)
+let count_clock count packets _ _ =
+  let bytes = Ctypes.from_voidp Ctypes.char packets in
+  let valid =
+    Ctypes.(
+      Int32.equal !@(from_voidp int32_t packets) 1l
+      && Char.equal !@(bytes +@ 12) '\x01'
+      && Char.equal !@(bytes +@ 13) '\x00'
+      && Char.equal !@(bytes +@ 14) '\xF8')
+  in
+  if valid then Atomic.incr count else Atomic.set count (-100)
+
+let delivery env log =
+  let sleep = Eio.Time.sleep (Eio.Stdenv.clock env) in
+  let wait_for status count =
+    let matches line = String.is_substring line ~substring:status in
+    wait_until sleep (fun () ->
+      List.count (Stdio.In_channel.read_lines log) ~f:matches >= count)
+  in
+  let prefix = Printf.sprintf "MP-CI-%Ld" (B.timestamp ()) in
+  let pulse = make_pulse () in
+  let receive_count = Atomic.make 0 in
+  let receive = count_clock receive_count in
+  let cycle client n =
+    let src = B.endpoint client (prefix ^ "-in") B.make_src in
+    let dst =
+      B.endpoint client (prefix ^ "-out") (fun c name ->
+        B.make_dst c name receive Ctypes.null)
+    in
+    wait_for "[available]" n;
+    if Atomic.get receive_count <> n - 1 then failwith "Late duplicate";
+    pulse src;
+    wait_until sleep (fun () -> Atomic.get receive_count <> n - 1);
+    sleep 0.3;
+    if Atomic.get receive_count <> n then failwith "Unexpected or duplicate Clock";
+    List.iter [ src; dst ] ~f:(fun id -> B.check "MIDIEndpointDispose" (dispose id));
+    wait_for "[both ports missing]" n;
+    if
+      List.mem (B.source_ids ()) src ~equal:Int.equal
+      || List.mem (B.destination_ids ()) dst ~equal:Int.equal
+    then failwith "Fixture still present"
+  in
+  Stdio.printf
+    {|{"devices":{"a":"%s-in","b":"%s-out"},"routes":[{"from":"a","to":["b"]}]}
+%!|}
+    prefix
+    prefix;
+  Native.with_client "midipatch CI" None (fun client ->
+    cycle client 1;
+    cycle client 2);
+  ignore (Stdlib.Sys.opaque_identity (Some receive))
+
+(** Synthetic clocks from two unique virtual sources. The second stream
+    simulates a return. It is not a measurement of relay performance. *)
+let clocks env =
+  let sleep = Eio.Time.sleep (Eio.Stdenv.clock env) in
+  let prefix = Printf.sprintf "MP-Diag-%Ld" (B.timestamp ()) in
+  let pulse = make_pulse () in
   Native.with_client "midipatch trace fixture" None (fun client ->
     let src = B.endpoint client (prefix ^ "-a") B.make_src in
     let dst = B.endpoint client (prefix ^ "-b") B.make_src in
@@ -222,6 +288,7 @@ let clocks env =
 let execute mode cycles () =
   Eio_main.run (fun env ->
     match mode with
+    | `Delivery -> delivery env (Stdlib.Sys.getenv "MP_TEST_LOG")
     | `Clocks -> clocks env
     | `Pair -> pair env
     | `Cancel -> cancel env
@@ -239,7 +306,8 @@ let term =
       value
       & vflag
           `Event
-          [ ( `Clocks
+          [ `Delivery, info [ "delivery" ] ~doc:"Test reconnect against the CI router."
+          ; ( `Clocks
             , info [ "clocks" ] ~doc:"Simulate two virtual Clock streams with outliers." )
           ; ( `Pair
             , info

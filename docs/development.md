@@ -24,10 +24,23 @@ switch and your configuration.
 ## Continuous integration and releases
 
 [GitHub Actions](https://github.com/argent-smith/midipatch/actions)
-checks pull requests, pushes to main and manual runs on macOS 26 with
-Apple Silicon and OCaml 5.5.2. It builds the CLI and API reference,
-checks formatting, Markdown and generated opam metadata, and runs the
-hardware-independent tests. It does not start the MIDI router.
+checks Markdown, workflows and shell scripts on Linux independently of
+macOS capacity. The macOS 26 job checks the ARM64 binary, OCaml 5.5.2
+build, formatting, opam metadata, tests in both languages and offline
+documentation. It starts the router with a temporary virtual pair only.
+Run `bash ci/virtual.sh` to reproduce the delivery, reconnect, burst,
+cancellation and polling checks. Timeouts bound hangs. Timing samples
+are diagnostic. Inspect the virtual-midi-log artifact on failure.
+
+If no Mac acquires the job before checkout, retry the failed job once.
+If capacity is still unavailable, defer the build until a hosted Apple
+Silicon runner is available. Keep the Linux result and block release.
+Never substitute an Intel archive. For a baseline, run the workflow
+manually with cold_cache enabled, then with it disabled. Record both
+run links and artifact IDs and check for a cache hit in the setup log.
+A cache miss requires another warm run. The
+[previous ARM build](https://github.com/argent-smith/midipatch/actions/runs/52408046281)
+predates these checks.
 
 Each successful build keeps the CLI archive, offline documentation and
 SHA-256 checksums for 14 days. Run `shasum -a 256 -c SHA256SUMS` in the
@@ -37,6 +50,19 @@ Silicon (`brew install libffi`). The binary is not notarized.
 Pushing a stable version tag such as `v1.2.3` runs the same checks and
 creates a draft GitHub Release with the verified archives. Review the
 generated notes and attachments before publishing the draft manually.
+
+Both jobs must pass before a draft can be created. Manual runs instead
+rehearse the same release script with a local tag and simulated GitHub
+CLI. Run `bash ci/package.sh` after building the CLI and docs, then
+`bash ci/rehearse.sh`. Only the real tag job checks GitHub-generated
+notes and downloads the actual draft assets for byte comparison.
+
+If checks fail before creation, fix the failure and retry only after
+confirming no draft exists. If upload or verification fails, inspect the
+existing draft and compare all three assets with the original build.
+Keep it unpublished. Repair missing files on that draft and recheck
+the notes, commit and bytes. Never move a tag or overwrite a published
+release. Use a new version for code changes.
 
 ## Source documentation
 
