@@ -1,0 +1,159 @@
+# b5d633708eb7b930381e4582bb4a6c1b8cfff17dc84f80487d40a24e58e1769f  midipatch.opam
+opam-version: "2.0"
+name: "midipatch"
+version: "dev"
+synopsis: "CoreMIDI router for macOS"
+maintainer: "Pavel Argentov <448040+argent-smith@users.noreply.github.com>"
+authors: "Pavel Argentov"
+license: "BSD-3-Clause"
+homepage: "https://github.com/argent-smith/midipatch"
+bug-reports: "https://github.com/argent-smith/midipatch/issues"
+depends: [
+  "alcotest" {= "1.10.2" & with-test}
+  "astring" {= "0.8.5"}
+  "base" {= "v0.17.3"}
+  "base-bigarray" {= "base"}
+  "base-bytes" {= "base"}
+  "base-domains" {= "base"}
+  "base-effects" {= "base"}
+  "base-nnp" {= "base"}
+  "base-threads" {= "base"}
+  "base-unix" {= "base"}
+  "base_quickcheck" {= "v0.17.1"}
+  "bigstringaf" {= "0.10.0"}
+  "bin_prot" {= "v0.17.0-1"}
+  "camlp-streams" {= "5.0.1"}
+  "capitalization" {= "v0.17.0"}
+  "cmdliner" {= "2.1.2"}
+  "compiler-cloning" {= "enabled"}
+  "conf-libffi" {= "2.0.0"}
+  "conf-pkg-config" {= "5"}
+  "cppo" {= "1.8.0"}
+  "crunch" {= "4.1.0" & with-doc}
+  "csexp" {= "1.6.0"}
+  "cstruct" {= "6.3.0"}
+  "ctypes" {= "0.24.0"}
+  "ctypes-foreign" {= "0.24.0"}
+  "domain-local-await" {= "1.0.1"}
+  "dune" {= "3.25.0"}
+  "dune-build-info" {= "3.25.0"}
+  "dune-configurator" {= "3.25.0"}
+  "eio" {= "1.7"}
+  "eio_main" {= "1.7"}
+  "eio_posix" {= "1.7"}
+  "either" {= "1.0.0"}
+  "fieldslib" {= "v0.17.0"}
+  "fix" {= "20261126"}
+  "fmt" {= "0.11.0"}
+  "fpath" {= "0.7.3"}
+  "hmap" {= "0.8.1"}
+  "integers" {= "0.8.0"}
+  "iomux" {= "0.4"}
+  "jane-street-headers" {= "v0.17.0"}
+  "jst-config" {= "v0.17.0"}
+  "lwt" {= "6.1.4"}
+  "lwt-dllist" {= "1.1.0"}
+  "menhir" {= "20260209"}
+  "menhirCST" {= "20260209"}
+  "menhirGLR" {= "20260209"}
+  "menhirLib" {= "20260209"}
+  "menhirSdk" {= "20260209"}
+  "mtime" {= "2.2.0"}
+  "notty-community" {= "0.2.4"}
+  "num" {= "1.6"}
+  "ocaml" {= "5.5.2"}
+  "ocaml-base-compiler" {= "5.5.2"}
+  "ocaml-compiler" {= "5.5.2"}
+  "ocaml-compiler-libs" {= "v0.17.0"}
+  "ocaml-options-vanilla" {= "1"}
+  "ocaml-version" {= "4.1.6"}
+  "ocaml_intrinsics_kernel" {= "v0.17.3"}
+  "ocamlbuild" {= "0.16.1"}
+  "ocamlfind" {= "1.9.9~preview"}
+  "ocamlformat" {= "0.30.0"}
+  "ocamlformat-lib" {= "0.30.0"}
+  "ocp-indent" {= "1.10.0"}
+  "ocplib-endian" {= "1.2"}
+  "ocsigen-i18n" {= "6.0.0"}
+  "octavius" {= "1.2.2"}
+  "odoc" {= "3.3.0" & with-doc}
+  "odoc-parser" {= "3.3.0" & with-doc}
+  "optint" {= "0.3.1"}
+  "parsexp" {= "v0.17.0"}
+  "ppx_assert" {= "v0.17.0"}
+  "ppx_base" {= "v0.17.0"}
+  "ppx_bench" {= "v0.17.1"}
+  "ppx_bin_prot" {= "v0.17.1"}
+  "ppx_cold" {= "v0.17.0"}
+  "ppx_compare" {= "v0.17.0"}
+  "ppx_custom_printf" {= "v0.17.0"}
+  "ppx_derivers" {= "1.2.1"}
+  "ppx_devtools-optcomp" {= "0.1"}
+  "ppx_disable_unused_warnings" {= "v0.17.0"}
+  "ppx_enumerate" {= "v0.17.0"}
+  "ppx_expect" {= "v0.17.3"}
+  "ppx_fields_conv" {= "v0.17.0"}
+  "ppx_fixed_literal" {= "v0.17.0"}
+  "ppx_globalize" {= "v0.17.2"}
+  "ppx_hash" {= "v0.17.0"}
+  "ppx_here" {= "v0.17.0"}
+  "ppx_ignore_instrumentation" {= "v0.17.0"}
+  "ppx_inline_test" {= "v0.17.1"}
+  "ppx_jane" {= "v0.17.0"}
+  "ppx_js_style" {= "v0.17.1"}
+  "ppx_let" {= "v0.17.1"}
+  "ppx_log" {= "v0.17.0"}
+  "ppx_module_timer" {= "v0.17.0"}
+  "ppx_optcomp" {= "v0.17.1"}
+  "ppx_optional" {= "v0.17.0"}
+  "ppx_pipebang" {= "v0.17.0"}
+  "ppx_sexp_conv" {= "v0.17.1"}
+  "ppx_sexp_message" {= "v0.17.0"}
+  "ppx_sexp_value" {= "v0.17.0"}
+  "ppx_stable" {= "v0.17.1"}
+  "ppx_stable_witness" {= "v0.17.0"}
+  "ppx_string" {= "v0.17.0"}
+  "ppx_string_conv" {= "v0.17.0"}
+  "ppx_tydi" {= "v0.17.1"}
+  "ppx_typerep_conv" {= "v0.17.1"}
+  "ppx_variants_conv" {= "v0.17.1"}
+  "ppx_yojson_conv" {= "v0.17.1"}
+  "ppx_yojson_conv_lib" {= "v0.17.0"}
+  "ppxlib" {= "0.39.0"}
+  "ppxlib_jane" {= "v0.17.4"}
+  "psq" {= "0.2.1"}
+  "ptime" {= "1.2.0" & with-doc}
+  "re" {= "1.14.0"}
+  "seq" {= "base"}
+  "sexplib" {= "v0.17.0"}
+  "sexplib0" {= "v0.17.0"}
+  "splittable_random" {= "v0.17.0"}
+  "stdio" {= "v0.17.0"}
+  "stdlib-shims" {= "0.3.0"}
+  "thread-table" {= "1.0.0"}
+  "time_now" {= "v0.17.0"}
+  "topkg" {= "1.1.1"}
+  "typerep" {= "v0.17.1"}
+  "tyxml" {= "5.0.0" & with-doc}
+  "uucp" {= "18.0.0"}
+  "uuseg" {= "18.0.0"}
+  "uutf" {= "1.0.4"}
+  "variantslib" {= "v0.17.0"}
+  "yojson" {= "3.0.0"}
+]
+build: [
+  ["dune" "subst"] {dev}
+  [
+    "dune"
+    "build"
+    "-p"
+    name
+    "-j"
+    jobs
+    "@install"
+    "@runtest" {with-test}
+    "@doc" {with-doc}
+  ]
+]
+dev-repo: "git+https://github.com/argent-smith/midipatch.git"
+x-maintenance-intent: ["(latest)"]

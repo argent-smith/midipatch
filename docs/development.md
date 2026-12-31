@@ -21,6 +21,44 @@ Use `make build` to compile the project. Make uses the local switch even in
 a fresh shell. Run `make clean` to remove build artifacts while keeping the
 switch and your configuration.
 
+## Release dependencies
+
+CI installs the exact versions in `midipatch.opam.locked` on OCaml 5.5.2.
+Run `bash ci/install-locked.sh` in a fresh checkout after creating the
+local switch as shown above. This can change versions in an existing
+switch. Ordinary development can still use the unlocked commands.
+
+To update the lock, use a separate checkout with a fresh 5.5.2 switch.
+Edit dependency constraints in `dune-project`, regenerate
+`midipatch.opam` with Dune and run the following commands.
+
+```fish
+opam update
+opam install . --deps-only --with-test --with-doc
+opam install ocamlformat.0.30.0
+bash ci/update-lock.sh
+git diff -- midipatch.opam midipatch.opam.locked
+```
+
+Review compiler, formatter and transitive version changes, including
+prereleases and pins. OCaml 5.5.2 requires a newer ocamlfind than 1.9.8,
+so this lock uses 1.9.9~preview. The generator excludes the language
+server and requires the formatter, Alcotest, odoc and ocsigen-i18n. The first
+comment records the SHA-256 of the generated package definition.
+Commit the lock with its source changes. The lock digest is part of
+the setup-ocaml cache key.
+
+Run the manual workflow with `cold_cache` enabled. Two independent
+macOS jobs install with caching disabled and compare SHA-256 digests
+of sorted installed package names and versions. Inspect the package
+lists in the job logs on mismatch. The comparison covers opam packages,
+including the compiler. It does not cover the SDK or system libraries.
+The second job rebuilds the executable and saves it as `independent-cli`
+for binary comparison. The version check does not require byte identity.
+
+Manual runs and stable tags also build and test with OCaml 5.4.0
+using the original constraints. A failure blocks the draft release.
+
 ## Continuous integration and releases
 
 [GitHub Actions](https://github.com/argent-smith/midipatch/actions)
@@ -38,9 +76,29 @@ Silicon runner is available. Keep the Linux result and block release.
 Never substitute an Intel archive. For a baseline, run the workflow
 manually with cold_cache enabled, then with it disabled. Record both
 run links and artifact IDs and check for a cache hit in the setup log.
-A cache miss requires another warm run. The
-[previous ARM build](https://github.com/argent-smith/midipatch/actions/runs/52408046281)
-predates these checks.
+A cache miss requires another warm run.
+
+### Apple Silicon baseline
+
+Both jobs built commit `80c8352` on 2026-12-29. Times exclude queueing.
+The cold job disabled setup-ocaml caching. The warm job restored an
+existing opam cache. The jobs ran concurrently.
+
+| Run | macOS job | Artifact ID |
+| --- | ---: | --- |
+| [Cold][cold] | 9m 58s | 18188113456 |
+| [Warm][warm] | 7m 38s | 18189362973 |
+
+[cold]: https://github.com/argent-smith/midipatch/actions/runs/52623745173
+[warm]: https://github.com/argent-smith/midipatch/actions/runs/52623733196
+
+Both downloaded archive pairs passed their own SHA-256 checks.
+The two 8,671,464-byte executables differed only in the Mach-O UUID,
+189 object-file timestamps (`N_OSO`) and the code signature. All
+file-backed sections matched. This comparison does not establish
+reproducibility across two clean dependency resolutions.
+
+### Release verification
 
 Each successful build keeps the CLI archive, offline documentation and
 SHA-256 checksums for 14 days. Run `shasum -a 256 -c SHA256SUMS` in the
@@ -51,9 +109,11 @@ Pushing a stable version tag such as `v1.2.3` runs the same checks and
 creates a draft GitHub Release with the verified archives. Review the
 generated notes and attachments before publishing the draft manually.
 
-Both jobs must pass before a draft can be created. Manual runs instead
-rehearse the same release script with a local tag and simulated GitHub
-CLI. Run `bash ci/package.sh` after building the CLI and docs, then
+The Linux, ARM64 and minimum compiler jobs must pass before drafting.
+Manual runs rehearse the same release script with a local tag and simulated GitHub
+CLI. It rejects a wrong commit, corrupt manifest, empty notes, a changed
+archive with a matching replacement manifest and a duplicate draft.
+Run `bash ci/package.sh` after building the CLI and docs, then
 `bash ci/rehearse.sh`. Only the real tag job checks GitHub-generated
 notes and downloads the actual draft assets for byte comparison.
 

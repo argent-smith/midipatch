@@ -19,10 +19,19 @@ gh() {
       [[ "$*" == *" --verify-tag --draft --generate-notes "* ]] || return 1
       mkdir draft || return 1
       cp "${@:11}" draft/
-      git log -1 --format=%s > notes ;;
+      git log -1 --format=%s > notes
+      if [[ ${fault:-} == empty_notes ]]; then : > notes; fi ;;
     "release view")
       jq -n --rawfile body notes '{isDraft:true, tagName:"v0.0.0", body:$body, assets:[1,2,3]}' ;;
-    "release download") cp draft/* "${!#}/" ;;
+    "release download")
+      cp draft/* "${!#}/"
+      if [[ ${fault:-} == replaced_archive ]]; then
+        (
+          cd "${!#}" || return 1
+          printf 'changed' >> midipatch-docs.tar.gz
+          shasum -a 256 ./midipatch-docs.tar.gz ./midipatch-macos-arm64.tar.gz > SHA256SUMS
+        )
+      fi ;;
     *) return 1 ;;
   esac
 }
@@ -38,6 +47,11 @@ echo invalid > dist/SHA256SUMS
 reject "bad checksums"
 test ! -e draft
 mv saved dist/SHA256SUMS
+fault=empty_notes reject "empty notes"
+test ! -s notes
+mv draft empty-notes-draft
+fault=replaced_archive reject "different download with valid checksums"
+mv draft replaced-archive-draft
 bash release.sh
 reject "duplicate draft"
 cmp draft/SHA256SUMS dist/SHA256SUMS
