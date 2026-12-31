@@ -31,7 +31,7 @@ forwards the original MIDI messages** to each configured destination.
 
 On macOS, follow the [Quick Start](docs/quick-start.md) to build the
 CLI, identify your ports and check a route before sending MIDI.
-If you already have the Apple Silicon archive, start with the
+If you already have the archive for your Mac, start with the
 [standalone instructions][archive].
 
 [archive]: https://github.com/argent-smith/midipatch/blob/main/docs/quick-start.md#use-an-archive

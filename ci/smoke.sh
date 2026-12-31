@@ -5,7 +5,7 @@ test -z "$(find . -name routes.json -print)"
 grep -q 'reference/index.html' midipatch.html
 grep -q 'midipatch/architecture.html' reference/index.html
 test -s reference/midipatch/architecture.html
-cd midipatch-macos-arm64
+cd "$2"
 test -s docs/routing.md
 test "$(find docs -type f | wc -l)" -eq 2
 cmp routes.example.json config/routes.example.json

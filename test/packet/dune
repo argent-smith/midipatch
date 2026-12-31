@@ -1,0 +1,11 @@
+(copy_files ../../core_midi/packet.ml)
+
+(copy_files ../../core_midi/architecture.ml)
+
+(copy_files ../../core_midi/bindings.ml)
+
+(test
+ (name test_packet)
+ (libraries base alcotest patch_domain ctypes ctypes-foreign)
+ (preprocess
+  (pps ppx_jane)))

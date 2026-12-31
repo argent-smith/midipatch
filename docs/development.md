@@ -63,17 +63,18 @@ using the original constraints. A failure blocks the draft release.
 
 [GitHub Actions](https://github.com/argent-smith/midipatch/actions)
 checks Markdown, workflows and shell scripts on Linux independently of
-macOS capacity. The macOS 26 job checks the ARM64 binary, OCaml 5.5.2
+macOS capacity. Both macOS 26 jobs check a native binary, OCaml 5.5.2
 build, formatting, opam metadata, tests in both languages and offline
 documentation. It starts the router with a temporary virtual pair only.
 Run `bash ci/virtual.sh` to reproduce the delivery, reconnect, burst,
 cancellation and polling checks. Timeouts bound hangs. Timing samples
-are diagnostic. Inspect the virtual-midi-log artifact on failure.
+are diagnostic.
+Inspect the matching virtual-midi-log artifact on failure.
 
 If no Mac acquires the job before checkout, retry the failed job once.
-If capacity is still unavailable, defer the build until a hosted Apple
-Silicon runner is available. Keep the Linux result and block release.
-Never substitute an Intel archive. For a baseline, run the workflow
+If capacity is still unavailable, defer the build until a matching
+runner is available. Keep the Linux result and block release.
+Never relabel a binary. For a baseline, run the workflow
 manually with cold_cache enabled, then with it disabled. Record both
 run links and artifact IDs and check for a cache hit in the setup log.
 A cache miss requires another warm run.
@@ -100,26 +101,36 @@ reproducibility across two clean dependency resolutions.
 
 ### Release verification
 
-Each successful build keeps the CLI archive, offline documentation and
-SHA-256 checksums for 14 days. Run `shasum -a 256 -c SHA256SUMS` in the
-downloaded artifact directory. The CLI requires Homebrew libffi on Apple
-Silicon (`brew install libffi`). The binary is not notarized.
+The matrix targets macOS 26 on Apple Silicon (`arm64`) and Intel
+(`x86_64`). Older versions are unverified. Each job checks the host
+and Mach-O architecture, runs both locales, tests native packet
+iteration against CoreMIDI and checks the extracted archives. The SDK
+pads packets to four bytes on ARM64 and packs them tightly on Intel.
+
+The `distribution` artifact contains both CLI archives, one offline
+reference from the ARM64 job and a common SHA-256 manifest. It expires
+after 14 days. Run `shasum -a 256 -c SHA256SUMS` in the extracted
+directory. Both binaries require native Homebrew libffi
+(`brew install libffi`) and are not notarized.
 
 Pushing a stable version tag such as `v1.2.3` runs the same checks and
 creates a draft GitHub Release with the verified archives. Review the
 generated notes and attachments before publishing the draft manually.
 
-The Linux, ARM64 and minimum compiler jobs must pass before drafting.
+Linux, both native builds, assembly and the minimum compiler check
+must pass before drafting.
 Manual runs rehearse the same release script with a local tag and simulated GitHub
 CLI. It rejects a wrong commit, corrupt manifest, empty notes, a changed
 archive with a matching replacement manifest and a duplicate draft.
-Run `bash ci/package.sh` after building the CLI and docs, then
-`bash ci/rehearse.sh`. Only the real tag job checks GitHub-generated
+Run `bash ci/package.sh` on each Mac after building the CLI and docs.
+Collect both `parts/midipatch-*` directories under `parts/`, run
+`bash ci/assemble.sh` and then `bash ci/rehearse.sh`.
+Only the real tag job checks GitHub-generated
 notes and downloads the actual draft assets for byte comparison.
 
 If checks fail before creation, fix the failure and retry only after
 confirming no draft exists. If upload or verification fails, inspect the
-existing draft and compare all three assets with the original build.
+existing draft and compare all four assets with the original build.
 Keep it unpublished. Repair missing files on that draft and recheck
 the notes, commit and bytes. Never move a tag or overwrite a published
 release. Use a new version for code changes.

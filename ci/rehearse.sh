@@ -22,14 +22,14 @@ gh() {
       git log -1 --format=%s > notes
       if [[ ${fault:-} == empty_notes ]]; then : > notes; fi ;;
     "release view")
-      jq -n --rawfile body notes '{isDraft:true, tagName:"v0.0.0", body:$body, assets:[1,2,3]}' ;;
+      jq -n --rawfile body notes '{isDraft:true, tagName:"v0.0.0", body:$body, assets:[1,2,3,4]}' ;;
     "release download")
       cp draft/* "${!#}/"
       if [[ ${fault:-} == replaced_archive ]]; then
         (
           cd "${!#}" || return 1
           printf 'changed' >> midipatch-docs.tar.gz
-          shasum -a 256 ./midipatch-docs.tar.gz ./midipatch-macos-arm64.tar.gz > SHA256SUMS
+          shasum -a 256 ./midipatch-docs.tar.gz ./midipatch-macos-{arm64,x86_64}.tar.gz > SHA256SUMS
         )
       fi ;;
     *) return 1 ;;

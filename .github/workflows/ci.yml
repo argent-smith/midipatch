@@ -31,10 +31,18 @@ jobs:
         run: git ls-files -z '*.md' | xargs -0 npx --yes markdownlint-cli@0.45.0
 
   build:
-    outputs:
-      versions: ${{ steps.install.outputs.versions }}
-    name: Build, test and package (Apple Silicon)
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-26
+          - arch: x86_64
+            runner: macos-26-intel
+    name: Build, test and package (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET_ARCH: ${{ matrix.arch }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,7 +51,7 @@ jobs:
       - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
         with:
           cache: ${{ !inputs.cold_cache }}
-          cache-prefix: midipatch-${{ hashFiles('midipatch.opam.locked') }}
+          cache-prefix: midipatch-${{ matrix.arch }}-${{ hashFiles('midipatch.opam.locked') }}
           ocaml-compiler: '5.5.2'
       - name: Install build, test and documentation dependencies
         id: install
@@ -65,16 +73,45 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: virtual-midi-log
+          name: virtual-midi-log-${{ matrix.arch }}
           path: virtual.log
           if-no-files-found: ignore
       - name: Generate the API reference
         run: make doc
       - name: Package and verify extracted archives
-        run: bash ci/package.sh
+        env:
+          VERSIONS: ${{ steps.install.outputs.versions }}
+        run: |
+          bash ci/package.sh
+          echo "$VERSIONS" > "parts/midipatch-$TARGET_ARCH/versions"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: midipatch-macos-arm64
+          name: midipatch-${{ matrix.arch }}
+          path: parts/midipatch-${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  assemble:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      versions: ${{ steps.bundle.outputs.versions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: midipatch-*
+          path: parts
+      - id: bundle
+        run: |
+          bash ci/assemble.sh
+          echo "versions=$(cat parts/midipatch-arm64/versions)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distribution
           path: dist/
           if-no-files-found: error
           retention-days: 14
@@ -102,7 +139,7 @@ jobs:
   repeat:
     name: Compare cold installations
     if: inputs.cold_cache
-    needs: build
+    needs: assemble
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -117,7 +154,7 @@ jobs:
         run: bash ci/install-locked.sh
       - name: Compare installed package versions
         env:
-          FIRST: ${{ needs.build.outputs.versions }}
+          FIRST: ${{ needs.assemble.outputs.versions }}
           SECOND: ${{ steps.install.outputs.versions }}
         run: test -n "$FIRST" && test "$FIRST" = "$SECOND"
       - name: Rebuild the CLI independently
@@ -133,12 +170,12 @@ jobs:
 
   rehearsal:
     if: github.event_name == 'workflow_dispatch'
-    needs: [portable, build, minimum]
+    needs: [portable, assemble, minimum]
     uses: ./.github/workflows/release-rehearsal.yml
 
   release:
     name: Draft a GitHub release
-    needs: [portable, build, minimum]
+    needs: [portable, assemble, minimum]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -150,7 +187,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: midipatch-macos-arm64
+          name: distribution
           path: dist
       - name: Create and verify a draft for manual review
         env:

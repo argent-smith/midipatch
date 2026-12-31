@@ -1,4 +1,4 @@
-# midipatch for Apple Silicon
+# midipatch for macOS
 
 Start with the [Quick Start](docs/quick-start.md#use-an-archive).
 Read the [routing guide](docs/routing.md) for MIDI port names and controls.

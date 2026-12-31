@@ -24,15 +24,23 @@ Stay in the project directory and [find your ports](#1-find-your-ports).
 
 ## Use an archive
 
-If you have `midipatch-macos-arm64.tar.gz`, skip the build. On Apple
-Silicon, run these commands in the download directory. The binary
-requires Homebrew libffi and is not notarized. If macOS blocks it,
+Choose the archive for your Mac. The release matrix targets macOS 26.
+Use a native terminal and check the architecture with `uname -m`.
+
+| Mac | Archive |
+| --- | --- |
+| Apple Silicon | `midipatch-macos-arm64.tar.gz` |
+| Intel | `midipatch-macos-x86_64.tar.gz` |
+
+The binary requires Homebrew libffi and is not notarized.
+If macOS blocks it,
 use the source build above.
 
 ```fish
 brew install libffi
-tar -xzf midipatch-macos-arm64.tar.gz
-cd midipatch-macos-arm64
+set package midipatch-macos-(uname -m)
+tar -xzf "$package.tar.gz"
+cd "$package"
 ```
 
 ## 1. Find your ports
