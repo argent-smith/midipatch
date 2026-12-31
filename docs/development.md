@@ -101,6 +101,10 @@ reproducibility across two clean dependency resolutions.
 
 ### Release verification
 
+Intel uses a checksummed opam 2.6.1 binary and a fresh local switch.
+This avoids building Darcs and Mercurial from source during setup.
+Only the Apple Silicon job uses the setup-ocaml cache.
+
 The matrix targets macOS 26 on Apple Silicon (`arm64`) and Intel
 (`x86_64`). Older versions are unverified. Each job checks the host
 and Mach-O architecture, runs both locales, tests native packet
