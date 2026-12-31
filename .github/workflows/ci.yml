@@ -52,6 +52,11 @@ jobs:
         if: matrix.arch == 'x86_64'
         run: |
           test "$(uname -m)" = x86_64
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install libffi
+          PKG_CONFIG_PATH="$(brew --prefix libffi)/lib/pkgconfig"
+          export PKG_CONFIG_PATH
+          pkg-config --modversion libffi
+          echo "PKG_CONFIG_PATH=$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/opam-bin"
           export PATH="$RUNNER_TEMP/opam-bin:$PATH"
           echo "$RUNNER_TEMP/opam-bin" >> "$GITHUB_PATH"

@@ -101,7 +101,8 @@ reproducibility across two clean dependency resolutions.
 
 ### Release verification
 
-Intel uses a checksummed opam 2.6.1 binary and a fresh local switch.
+Intel installs Homebrew libffi and checks its pkg-config entry.
+It uses a checksummed opam 2.6.1 binary and a fresh local switch.
 This avoids building Darcs and Mercurial from source during setup.
 Only the Apple Silicon job uses the setup-ocaml cache.
 
